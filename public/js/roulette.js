@@ -521,6 +521,21 @@ function showResult(root, result, animate = true) {
 
 /* ------------------------------ Snurret ------------------------------ */
 
+/* Utan API-server (appen som ren statisk sida) spelas snurret lokalt, precis
+   som förut. Med server är det alltid servern som drar numret. */
+async function localSpin(total) {
+  try {
+    const bet = await api.bet('roulette', total);
+    const n = bet && bet.rig === 'lose' ? losingPocket(game.chips) : randomPocket();
+    const payout = spinPayout(game.chips, n, luckMult(), currentLuck()).payout;
+    if (payout > 0) await api.credit('roulette', payout, bet && bet.ticket);
+    return { number: n, payout, stake: total };
+  } catch (err) {
+    toast(err.message, 'bad');
+    return null;
+  }
+}
+
 async function spin(root) {
   if (game.spinning) return;
   const total = betTotal();
@@ -539,22 +554,30 @@ async function spin(root) {
   game.spinning = true;
   updateTotals(root);
 
-  // Insatsen dras innan hjulet snurrar.
-  let rig = null;
+  /* Servern drar numret, drar insatsen och betalar ut vinsten i samma anrop –
+     klienten får bara numret och vad det gav. Då går det inte att välja ficka
+     eller hitta på en vinst i webbläsaren. */
+  let result = null;
   try {
-    const bet = await api.bet('roulette', total);
-    rig = bet && bet.rig;
+    result = await api.rouletteSpin(Object.fromEntries(game.chips));
     updateBalanceUI();
   } catch (err) {
-    toast(err.message, 'bad');
-    game.spinning = false;
-    updateTotals(root);
-    return;
+    if (!err.offline) {
+      toast(err.message, 'bad');
+      game.spinning = false;
+      updateTotals(root);
+      return;
+    }
+    result = await localSpin(total);
+    if (!result) {
+      game.spinning = false;
+      updateTotals(root);
+      return;
+    }
   }
   updateTotals(root);
 
-  // Kontrollpanelen kan ha tvingat fram en förlust för den här spelaren.
-  const n = rig === 'lose' ? losingPocket(game.chips) : randomPocket();
+  const n = Number(result.number) || 0;
   const index = WHEEL.indexOf(n);
 
   // Snurra till rätt ficka: fem hela varv plus fram till numret.
@@ -571,10 +594,8 @@ async function spin(root) {
   sfx.click();
   await sleep(SPIN_MS + 120);
 
-  // Räkna ut vad snurren ger med gällande tur.
-  const factor = currentLuck();
-  const luck = luckMult();
-  const payout = spinPayout(game.chips, n, luck, factor).payout;
+  /* Vinsten är redan uträknad och utbetald av servern. */
+  const payout = Math.max(0, Math.round(Number(result.payout) || 0));
 
   game.spinCount += 1;
   game.net += payout - total;
@@ -582,13 +603,6 @@ async function spin(root) {
   game.history = game.history.slice(0, 20);
 
   if (payout > 0) {
-    try {
-      await api.credit('roulette', payout);
-    } catch (err) {
-      toast(`Vinsten på ${kr(payout)} kunde inte sparas – försök igen`, 'bad', 6000);
-      console.error('Kunde inte kreditera roulettevinsten:', err);
-    }
-    updateBalanceUI();
     const net = payout - total;
     const netText = (net >= 0 ? '+' : '−') + kr(Math.abs(net));
     /* Vinst på flera vad kan ändå ge minusnetto – skriv ut insatsen då, så

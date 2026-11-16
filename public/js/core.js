@@ -544,6 +544,9 @@ async function offlineSafe(promise, message) {
   }
 }
 
+/* Kvitton från /api/bet, ett per spel. Skickas med vinsten till servern. */
+const tickets = new Map();
+
 export const api = {
   async guest(name) {
     try {
@@ -677,7 +680,10 @@ export const api = {
     try {
       const data = await request('/api/bet', { method: 'POST', body: { game, amount } });
       if (state.player) state.player.balance = data.balance;
-      return { balance: data.balance, rig: data.rig || null };
+      /* Kvittot är beviset på att insatsen är betald – vinsten betalas bara
+         ut mot det. Det ligger kvar i minnet tills spelet hämtar sin vinst. */
+      if (data.ticket) tickets.set(game, data.ticket);
+      return { balance: data.balance, rig: data.rig || null, ticket: data.ticket || null };
     } catch (err) {
       if (!localFail(err)) throw err;
       const p = localPlayer();
@@ -698,10 +704,11 @@ export const api = {
     }
   },
 
-  async credit(game, amount) {
+  async credit(game, amount, ticketId) {
     if (!(amount > 0)) return state.player?.balance ?? 0;
+    const ticket = ticketId || tickets.get(game) || '';
     try {
-      const data = await request('/api/credit', { method: 'POST', body: { game, amount } });
+      const data = await request('/api/credit', { method: 'POST', body: { game, amount, ticket } });
       if (state.player) state.player.balance = data.balance;
       if (data.capped) toast(`Vinsten var ${num(amount)} kr men betalades ut med ${num(data.credited)} kr`, 'bad', 4000);
       return data.balance;
@@ -1095,6 +1102,31 @@ export const api = {
     const data = await request('/api/admin/settings', { method: 'POST', body: { settings } });
     state.settings = { ...DEFAULT_SETTINGS, ...data.settings };
     return data;
+  },
+
+  /**
+   * Roulette: skicka markerna, få nummer och vinst från servern.
+   *
+   * Servern drar numret och räknar vinsten med samma odds och samma tur som
+   * vyn visar, så hjulet går inte att styra och vinsten går inte att hitta på.
+   * Saknas servern (appen körd som statisk sida) kastas felet vidare och
+   * spelet spelar lokalt i stället.
+   */
+  async rouletteSpin(chips) {
+    const data = await request('/api/roulette/spin', { method: 'POST', body: { chips } });
+    if (state.player) state.player.balance = data.balance;
+    return data;
+  },
+
+  async adminAntiCheat() {
+    return request('/api/admin/anticheat');
+  },
+
+  async adminAntiCheatClear(playerId) {
+    return request('/api/admin/anticheat', {
+      method: 'POST',
+      body: playerId ? { action: 'clear', playerId } : { action: 'clear' }
+    });
   },
 
   async adminCompensation(perWin) {

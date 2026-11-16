@@ -337,7 +337,8 @@ async function load(root) {
 
   game.busy = true;
   try {
-    await api.bet('revolver', bet);
+    const paid = await api.bet('revolver', bet);
+    game.ticket = paid && paid.ticket;
   } catch (err) {
     game.busy = false;
     return toast(err.message, 'bad');
@@ -438,7 +439,7 @@ async function settle(root, message) {
 
   creditPending = true;
   try {
-    if (win > 0) await api.credit('revolver', win);
+    if (win > 0) await api.credit('revolver', win, game.ticket);
   } catch (err) {
     toast(err.message, 'bad');
   } finally {

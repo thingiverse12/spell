@@ -379,7 +379,7 @@ else bad('något steg kan ge mindre än insatsen', rvPayouts.join(', '));
 
 const rvChecks = [
   ['insatsen dras innan trumman laddas', /await api\.bet\('revolver', bet\)/.test(rvSrc) && /game\.bullet = randomChamber\(\)/.test(rvSrc)],
-  ['vinsten betalas via servern', /await api\.credit\('revolver', win\)/.test(rvSrc)],
+  ['vinsten betalas via servern', /await api\.credit\('revolver', win, game\.ticket\)/.test(rvSrc)],
   ['kulan ligger i en jämnt slumpad kammare', /function randomChamber\(\)/.test(rvSrc) && /crypto\.getRandomValues/.test(rvSrc)],
   ['spelaren kan ta vinsten mellan klicken', /id="rv-cash"/.test(rvSrc) && /async function cashOut\(root\)/.test(rvSrc)],
   ['vinsten räknas med gummibandet', /luckPayout\(game\.bet, REVOLVER_MATH\.PAYOUTS/.test(rvSrc)],
@@ -843,7 +843,10 @@ const maxStake = constantValue(apiSrc3, 'MAX_STAKE');
   ['man får satsa hela saldot upp till en biljard', maxStake >= 1000000000000000],
   ['insatsen kontrolleras mot taket', /amount > stakeCap/.test(apiSrc3)],
   ['borden har samma tak', (apiSrc3.match(/Math\.min\(Number\(db\.settings\.maxBet\) \|\| MAX_STAKE, MAX_STAKE\)/g) || []).length >= 3],
-  ['quizbelöningen har fortfarande ett eget tak', /game === 'quiz' \? 400 : CREDIT_MAX/.test(apiSrc3)],
+  [
+    'quizbelöningen har fortfarande ett eget tak',
+    /QUIZ_CREDIT_MAX = 400/.test(apiSrc3) && /Math\.min\(wanted, QUIZ_CREDIT_MAX\)/.test(apiSrc3)
+  ],
   ['klienten varnar om en vinst skulle klämmas', /data\.capped/.test(read('public/js/core.js'))]
 ].forEach(([label, passed, showCap]) =>
   passed ? ok(label, showCap ? 'tak ' + creditMax : '') : bad(label)
@@ -1046,7 +1049,7 @@ const zeroRtp = rtp(ruPay.zero, 1);
   ],
   [
     'kontrollrummet gäller bara roulette och bara nästa snurr',
-    /if \(game === 'roulette'\) \{\s*\n?\s*const pending = activeRig\(player\.id\);/.test(apiSrc3) &&
+    /const rig = game === 'roulette' \? consumeRouletteRig\(player, amount\) : null;/.test(apiSrc3) &&
       /delete rouletteRigMap\(\)\[player\.id\];/.test(apiSrc3) &&
       /rigBet\.rig === 'lose' && cleanBet\.rig === null/.test(apiSrc3)
   ],
@@ -1133,6 +1136,106 @@ const samePay = (a, b) => ['straight', 'zero', 'dozen', 'column', 'even'].every(
   ['selftestet spelar en runda vid bordet', /roulette mot varandra: ett nummer för hela bordet/.test(apiSrc3)],
   ['README beskriver bordsläget', /Roulette mot varandra/.test(readmeBj) && /samma hjul/.test(readmeBj)]
 ].forEach(([label, passed, extra]) => (passed ? ok(label, extra || '') : bad(label, 'roulettebord.js')));
+
+console.log('\nAnti-fusk – kvitton, tak och serverns egna snurr');
+
+const antiSrc = apiSrc3;
+const coreSrc2 = read('public/js/core.js');
+const ruSrc2 = read('public/js/roulette.js');
+const maxMults = literal(antiSrc, 'const ANTI_MAX_MULT = {');
+
+/* Vad ett ärligt spel högst kan betala ut per satsad krona, räknat från
+   spelens egna regler med turen på max. Taken ska ligga över det. */
+const luckCeiling = 3 * LUCK_MAX;
+const honestMax = {
+  roulette: 1 + (36 - 1) * luckCeiling, // ett enkelnummer med turen på max, per satsad krona
+  slots: 1000, // fem i rad på högsta symbolen
+  videopoker: 800, // royal flush
+  scratch: 50, // högsta vinsten på ett lott
+  revolver: 5.6 * luckCeiling,
+  blackjack: 8 // splitt + dubbel + blackjack 3:2
+};
+
+[
+  [
+    'varje insats får ett kvitto av servern',
+    /function antiIssueTicket\(player, game, amount\)/.test(antiSrc) &&
+      /const ticket = antiIssueTicket\(player, game, amount\);/.test(antiSrc) &&
+      /json\(res, 200, \{ balance: player\.balance, rig, ticket \}\)/.test(antiSrc)
+  ],
+  [
+    'vinsten betalas bara ut mot kvittot',
+    /function antiFindTicket\(player, wantedId, game\)/.test(antiSrc) &&
+      /antiFlag\(player, 'utan kvitto'/.test(antiSrc) &&
+      /Vinsten kunde inte verifieras/.test(antiSrc)
+  ],
+  ['plugget har kvar sin fasta belöning utan kvitto', /QUIZ_CREDIT_MAX/.test(antiSrc) && /game === 'quiz'/.test(antiSrc)],
+  [
+    'taket räknas från insatsen, inte från klientens belopp',
+    /function antiMaxWin\(game, stake\)/.test(antiSrc) &&
+      /antiMaxWin\(game, ticket\.amount\)/.test(antiSrc) &&
+      /Math\.min\(wanted, allowed\)/.test(antiSrc)
+  ],
+  [
+    'taken ligger över vad en ärlig vinst kan ge',
+    Object.entries(honestMax).every(([game, need]) => (maxMults[game] || 0) >= need),
+    Object.entries(honestMax).map(([game, need]) => `${game}: ${maxMults[game]} ≥ ${Math.ceil(need)}`).join(', ')
+  ],
+  [
+    'ett kvitto kan inte återanvändas efter att budgeten är slut',
+    /function antiSpendTicket\(player, ticket, amount\)/.test(antiSrc) &&
+      /ticket\.budget = Math\.max\(0, round2\(Number\(ticket\.budget\) - amount\)\)/.test(antiSrc)
+  ],
+  [
+    'kvitton och försök sparas i databasen och städas',
+    /antiCheat:/.test(antiSrc) && /db\.antiCheat\.flags = keepNewest/.test(antiSrc) && /ANTI_TICKET_MS/.test(antiSrc)
+  ],
+  [
+    'roulette: servern drar numret och gör upp själv',
+    /'POST \/api\/roulette\/spin'/.test(antiSrc) &&
+      /crypto\.randomInt\(0, 37\)/.test(antiSrc) &&
+      /function rusPayout\(player, chips, n\)/.test(antiSrc)
+  ],
+  [
+    'roulette: klienten skickar bara sina marker',
+    /async rouletteSpin\(chips\)/.test(coreSrc2) &&
+      /api\.rouletteSpin\(Object\.fromEntries\(game\.chips\)\)/.test(ruSrc2) &&
+      !/api\.credit\('roulette', payout\);/.test(ruSrc2)
+  ],
+  [
+    'roulette: servern kontrollerar markerna',
+    /Det går inte att satsa på/.test(antiSrc) &&
+      /Högst \$\{RUB\.MAX_BETS\} olika vad per snurr/.test(antiSrc) &&
+      /total > player\.balance/.test(antiSrc)
+  ],
+  [
+    'kontrollpanelen gäller även serverns snurr',
+    /const rig = consumeRouletteRig\(player, total\);/.test(antiSrc) && /rusLosingPocket\(chips\)/.test(antiSrc)
+  ],
+  [
+    'varje spel skickar med sitt eget kvitto',
+    ['slots', 'scratch', 'videopoker', 'revolver', 'blackjack'].every((game) =>
+      new RegExp(`api\\.credit\\('${game}', [^)]*game\\.ticket\\)`).test(read(`public/js/${game}.js`))
+    )
+  ],
+  [
+    'admin ser fuskförsöken',
+    /'GET \/api\/admin\/anticheat'/.test(antiSrc) &&
+      /'POST \/api\/admin\/anticheat'/.test(antiSrc) &&
+      /function antiReport\(\)/.test(antiSrc)
+  ],
+  ['adminpanelen har fliken Anti-fusk', /key: 'antifusk', label: 'Anti-fusk'/.test(read('public/js/admin.js')) && /function renderAntiFusk/.test(read('public/js/admin.js'))],
+  [
+    'spelarens logg visar stoppade försök',
+    /antiFlag[\s\S]{0,1400}logTransaction\(player, 'fusk'/.test(antiSrc) &&
+      /🚫 Stoppat fuskförsök/.test(read('public/js/history.js'))
+  ],
+  [
+    'selftestet provar fusket',
+    /fusk: vinst utan kvitto stoppas/.test(antiSrc) && /fusk: orimlig vinst klipps och flaggas/.test(antiSrc)
+  ],
+  ['README beskriver anti-fusket', /Anti-fusk/.test(readmeBj) && /kvitto/.test(readmeBj)]
+].forEach(([label, passed, extra]) => (passed ? ok(label, extra || '') : bad(label, 'anti-fusk')));
 
 console.log('\nUtbetalning till spelarna');
 

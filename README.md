@@ -149,6 +149,9 @@ Adresser: `#/lasaren/idrott/las/idrott/3` (s. 26), `#/lasaren/kemi/fraga/…`,
 - **Roulette – bord** – spela mot varandra: 2–8 spelare satsar på **samma hjul**, ser varandras
   marker och får samma nummer. Samma odds som ensamspelet, inget mer husövertag (se nedan).
 - **Kortleken** – alla 52 kort + 2 jokrar med svenska och engelska namn.
+- **Anti-fusk** – varje insats får ett kvitto av servern och vinsten betalas bara ut mot det
+  (och aldrig mer än oddsen kan ge). Rouletten dras av servern, så hjulet går inte att styra
+  (se nedan). Ärliga vinster betalas ut precis som förut.
 - Daglig bonus, saldo och insatsgränser.
 
 ### 🎨 Ateljén – figuren och rummet
@@ -327,6 +330,35 @@ Samma europeiska hjul som vanliga rouletten, men alla sitter vid **samma bord**.
 Alla bordsanrop kräver ett eget konto (namn + PIN): `GET /api/roulette/tables`,
 `POST /api/roulette/table`, `GET /api/roulette/table?id=`, `POST /api/roulette/join`,
 `POST /api/roulette/bet` och `POST /api/roulette/leave`.
+
+### 🛡 Anti-fusk – kvitton, tak och ett hjul som servern drar
+
+Klienten får aldrig bestämma vad en vinst är värd. Allt som betalas ut går genom samma
+bokföring som förut, men med en kontroll före:
+
+- **Varje insats får ett kvitto.** `POST /api/bet` svarar med ett kvitto som hör till spelaren,
+  spelet och insatsen. Vinsten betalas bara ut mot det kvittot (`POST /api/credit`), och ett
+  kvitto kan bara användas en gång per utbetalning. Utan kvitto blir det ingen vinst – försöket
+  loggas i stället.
+- **Taket räknas från insatsen.** Kvittot har en budget: insatsen gånger spelets högsta
+  multiplikator med turen på max (t.ex. 1200× i slots, 60× på ett skraplott, 160× i roulette).
+  En vinst som ligger över taket klipps till taket och flaggas. **Ärliga vinster – även
+  miljonvinster – betalas ut i sin helhet**, så oddsen och vinsterna är precis som förut.
+- **Roulette dras av servern.** Klienten skickar bara sina marker till `POST /api/roulette/spin`;
+  servern drar numret, kontrollerar insatsen (högst fyra vad, kända vad, saldo och insatsgränser),
+  räknar vinsten med samma odds och samma tur som vyn visar och betalar ut direkt. Det finns
+  alltså inget nummer att välja och ingen vinst att hitta på i webbläsaren.
+- **Plugget är orört.** Quizbelöningen har sin fasta summa per rätt svar och kräver inget kvitto.
+- **Admin ser försöken.** Fliken **Anti-fusk** i adminpanelen visar vilka försök som stoppats:
+  spelare, spel, begärt belopp, högsta möjliga belopp och när det hände – plus antal öppna
+  kvitton. Där kan admin rensa en spelare eller hela listan. Försöket syns också i spelarens
+  egen logg som *🚫 Stoppat fuskförsök*.
+- **Ingen straffar spelaren.** Ett stoppat försök drar inte av några mynt – spelaren får bara
+  ingen vinst för belopp som reglerna inte kan producera. Ärliga vinster påverkas inte alls.
+
+Kvittona ligger i databasen i femton minuter och städas automatiskt, så en omladdning mitt i en
+giv inte klipper en ärlig vinst. Koden finns i `ANTI_MAX_MULT`, `antiIssueTicket`, `antiFindTicket`
+och `antiFlag` i `lib/api.js`.
 
 ### 👤 Konton – alla måste ha ett
 - **Alla måste skapa ett konto** med namn + fyrsiffrig PIN innan de kommer in i appen.

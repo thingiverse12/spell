@@ -230,7 +230,7 @@ guardRound(
 async function creditVideoPoker(amount) {
   creditPending = true;
   try {
-    return await api.credit('videopoker', amount);
+    return await api.credit('videopoker', amount, game.ticket);
   } finally {
     creditPending = false;
   }
@@ -244,7 +244,8 @@ async function deal(root) {
   game.luckFactor = currentLuck();
   refreshLuckPills(root);
   try {
-    await api.bet('videopoker', bet);
+    const paid = await api.bet('videopoker', bet);
+    game.ticket = paid && paid.ticket;
   } catch (err) {
     game.busy = false;
     return toast(err.message, 'bad');

@@ -94,6 +94,7 @@ const TABS = [
   { key: 'installningar', label: 'Spelinställningar' },
   { key: 'ekonomi', label: 'Ekonomi' },
   { key: 'utbetalning', label: 'Utbetalning' },
+  { key: 'antifusk', label: 'Anti-fusk' },
   { key: 'logg', label: 'Logg' },
   { key: 'meddelande', label: 'Meddelande' }
 ];
@@ -329,8 +330,152 @@ async function renderAdmin(root) {
   if (tab === 'installningar') renderInstallningar(content, root, data);
   if (tab === 'ekonomi') renderEkonomi(content, root, data);
   if (tab === 'utbetalning') renderUtbetalning(content, root);
+  if (tab === 'antifusk') renderAntiFusk(content, root);
   if (tab === 'logg') renderLogg(content, data);
   if (tab === 'meddelande') renderMeddelande(content, root, data);
+}
+
+/* ---------------------------------------------------------------------------
+   Anti-fusk – vad servern har stoppat.
+   Varje insats får ett kvitto, och en vinst betalas bara ut mot kvittot och
+   aldrig mer än spelens egna odds kan ge för insatsen. Här ser admin vilka
+   försök som stoppats: spelaren, spelet, vad som begärdes och vad som högst
+   var möjligt. Ärliga vinster syns aldrig här – de betalas ut i sin helhet.
+   ------------------------------------------------------------------------- */
+
+async function renderAntiFusk(content, root) {
+  content.innerHTML = '<div class="panel" style="padding:22px"><p class="small muted">Hämtar fuskförsöken …</p></div>';
+
+  if (state.adminLocal) {
+    content.innerHTML = `
+      <div class="panel" style="padding:22px">
+        <h3 style="font-size:15px">Anti-fusk</h3>
+        <p class="small muted" style="margin-top:8px">
+          Kontrollen körs på servern. I lokalt läge finns ingen gemensam
+          spelardatabas att jämföra mot.
+        </p>
+      </div>`;
+    return;
+  }
+
+  let data;
+  try {
+    data = await api.adminAntiCheat();
+  } catch (err) {
+    content.innerHTML = `
+      <div class="panel" style="padding:22px">
+        <h3 style="font-size:15px">Anti-fusk</h3>
+        <p class="small muted" style="margin-top:8px">Kunde inte hämta listan: ${esc(err.message)}</p>
+        <button class="btn btn--sm btn--ghost" id="anti-retry" style="margin-top:12px">Försök igen</button>
+      </div>`;
+    const retry = content.querySelector('#anti-retry');
+    if (retry) retry.addEventListener('click', () => renderAntiFusk(content, root));
+    return;
+  }
+
+  const totals = data.totals || { attempts: 0, players: 0, claimed: 0, openTickets: 0 };
+  const players = data.players || [];
+  const flags = data.flags || [];
+
+  const rows = players.length
+    ? players
+        .map(
+          (p) => `<tr>
+            <td>${esc(p.name)}</td>
+            <td>${p.count}</td>
+            <td>${kr(p.claimed)}</td>
+            <td class="tiny muted">${Object.entries(p.kinds)
+              .map(([kind, n]) => esc(kind) + ' ×' + n)
+              .join(', ')}</td>
+            <td>${timeText(p.last)}</td>
+            <td><button class="btn btn--sm btn--ghost" data-clear="${esc(p.playerId)}">Rensa</button></td>
+          </tr>`
+        )
+        .join('')
+    : '<tr><td colspan="6" class="muted small" style="padding:16px">Inga fuskförsök har stoppats.</td></tr>';
+
+  const log = flags.length
+    ? flags
+        .slice(0, 30)
+        .map(
+          (f) => `<div class="log-row">
+            <span class="log-row__time">${timeText(f.at)}</span>
+            <span>${esc(f.name)} · ${esc(f.kind)} · ${gameLabel(f.game)}</span>
+            <span class="log-row__amount">${f.claimed ? kr(f.claimed) : '–'}${
+              f.allowed ? ` <span class="tiny muted">(max ${kr(f.allowed)})</span>` : ''
+            }</span>
+          </div>`
+        )
+        .join('')
+    : '<p class="small muted">Inget i loggen än.</p>';
+
+  content.innerHTML = `
+    <div class="panel" style="padding:22px">
+      <div class="row row--between" style="flex-wrap:wrap;gap:10px;align-items:center">
+        <h3 style="font-size:15px;margin:0">Anti-fusk</h3>
+        <span class="mini-pill">${totals.attempts} försök · ${totals.players} spelare</span>
+      </div>
+      <p class="small muted" style="margin-top:10px">
+        Varje insats får ett <strong>kvitto</strong> av servern. En vinst betalas bara ut mot
+        kvittot och aldrig mer än spelets egna odds kan ge för insatsen – ärliga vinster, även
+        stora, betalas ut i sin helhet. Här hamnar bara försök som reglerna inte kan producera.
+      </p>
+      <div class="stat-grid" style="margin-top:14px">
+        <div class="stat-tile"><div class="stat-tile__value">${totals.attempts}</div><div class="stat-tile__label">Stoppade försök</div></div>
+        <div class="stat-tile"><div class="stat-tile__value">${totals.players}</div><div class="stat-tile__label">Spelare</div></div>
+        <div class="stat-tile"><div class="stat-tile__value">${kr(totals.claimed)}</div><div class="stat-tile__label">Begärda belopp</div></div>
+        <div class="stat-tile"><div class="stat-tile__value">${totals.openTickets}</div><div class="stat-tile__label">Öppna kvitton</div></div>
+      </div>
+      <div class="table-scroll" style="margin-top:16px">
+        <table class="data-table">
+          <thead><tr><th>Spelare</th><th>Försök</th><th>Begärt</th><th>Typ</th><th>Senast</th><th></th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+      ${
+        players.length
+          ? '<button class="btn btn--sm btn--ghost" id="anti-clear" style="margin-top:12px">Rensa hela listan</button>'
+          : ''
+      }
+      <h4 style="font-size:14px;margin:18px 0 8px">Senaste försöken</h4>
+      ${log}
+    </div>`;
+
+  content.querySelectorAll('[data-clear]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const ok = await confirmModal({
+        title: 'Rensa fuskförsöken?',
+        text: 'Försöken för spelaren tas bort ur listan. Spelarens saldo rörs inte.',
+        confirmLabel: 'Rensa'
+      });
+      if (!ok) return;
+      try {
+        await api.adminAntiCheatClear(btn.dataset.clear);
+        renderAntiFusk(content, root);
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+  });
+
+  const clearAll = content.querySelector('#anti-clear');
+  if (clearAll) {
+    clearAll.addEventListener('click', async () => {
+      const ok = await confirmModal({
+        title: 'Rensa hela listan?',
+        text: 'Alla stoppade fuskförsök tas bort. Saldon rörs inte.',
+        confirmLabel: 'Rensa allt',
+        danger: true
+      });
+      if (!ok) return;
+      try {
+        await api.adminAntiCheatClear();
+        renderAntiFusk(content, root);
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+  }
 }
 
 /* ---------------------------------------------------------------------------

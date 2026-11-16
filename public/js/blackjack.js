@@ -46,7 +46,7 @@ guardRound(
 async function creditBlackjack(amount) {
   creditPending = true;
   try {
-    return await api.credit('blackjack', amount);
+    return await api.credit('blackjack', amount, game.ticket);
   } finally {
     creditPending = false;
   }
@@ -388,7 +388,8 @@ async function startRound(root) {
   game.busy = true;
   game.luckFactor = currentLuck();
   try {
-    await api.bet('blackjack', bet);
+    const paid = await api.bet('blackjack', bet);
+    game.ticket = paid && paid.ticket;
   } catch (err) {
     game.busy = false;
     return toast(err.message, 'bad');
@@ -511,7 +512,8 @@ async function double(root) {
   if (!hand || hand.cards.length !== 2 || balance < hand.bet) return;
   game.busy = true;
   try {
-    await api.bet('blackjack', hand.bet);
+    const paid = await api.bet('blackjack', hand.bet);
+    game.ticket = paid && paid.ticket;
   } catch (err) {
     game.busy = false;
     return toast(err.message, 'bad');
@@ -538,7 +540,8 @@ async function split(root) {
   if (!hand || hand.cards.length !== 2 || hand.cards[0].r !== hand.cards[1].r || game.hands.length >= 3) return;
   game.busy = true;
   try {
-    await api.bet('blackjack', hand.bet);
+    const paid = await api.bet('blackjack', hand.bet);
+    game.ticket = paid && paid.ticket;
   } catch (err) {
     game.busy = false;
     return toast(err.message, 'bad');

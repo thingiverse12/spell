@@ -329,7 +329,9 @@ async function spin(root) {
   root.querySelector('#sl-win').classList.remove('is-win');
 
   try {
-    await api.bet('slots', bet);
+    const paid = await api.bet('slots', bet);
+    /* Kvittot hör till just den här insatsen – skickas med vinsten. */
+    game.ticket = paid && paid.ticket;
     updateBalanceUI();
   } catch (err) {
     toast(err.message, 'bad');
@@ -387,7 +389,7 @@ async function spin(root) {
   if (result.total > 0) {
     let saved = true;
     try {
-      await api.credit('slots', result.total);
+      await api.credit('slots', result.total, game.ticket);
       updateBalanceUI();
     } catch (err) {
       saved = false;

@@ -83,6 +83,7 @@ function entryLabel(entry) {
   if (kind === 'admin' && entry.game === 'paus släppt') return '▶ Pausen släppt';
   if (kind === 'admin' || kind === 'saldo ändrat') return 'Admin – ' + (entry.game || 'saldo');
   if (kind === 'aterbetalning') return game + ' – återbetalning';
+  if (kind === 'fusk') return '🚫 Stoppat fuskförsök' + (entry.game ? ' – ' + game : '');
   if (kind === 'avstängd') return 'Kontot avstängt';
   if (kind === 'nollställd') return 'Kontot nollställt';
   return game + (kind ? ' – ' + kind : '');
