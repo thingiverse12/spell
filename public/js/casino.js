@@ -16,6 +16,7 @@ const GAMES = [
   { key: 'revolver', icon: '🔫', title: 'Rysk roulette', text: 'En kula, sex kammare – hur många klick vågar du?', badge: 'Ny', tile: 'revolver' },
   { key: 'revolver/bord', icon: '👥', title: 'Rysk roulette – bord', text: 'Spela mot varandra: alla lägger insats, en tar hela kassan.', badge: 'Mot varandra', tile: 'revolver' },
   { key: 'finns', icon: '🐟', title: 'Finns i sjön', text: 'Kortspel mot varandra: samla fyrtal och ta kassan.', badge: 'Kortspel', tile: 'deck' },
+  { key: 'ballistik', icon: '⚪', title: 'Ballistik', text: 'Gratis plinko: släpp bollen genom pinnarna och samla poäng.', badge: 'Gratis', tile: 'ballistik', free: true },
   { key: 'imposter', icon: '🎭', title: 'Inpostern', text: 'En ledtråd i taget på egen skärm – hitta bluffen.', badge: 'Sällskapsspel', tile: 'imposter' },
   { key: 'sport', icon: '⚽', title: 'Live Sport', text: 'Fotboll, SHL och NHL med live-odds.', badge: 'Live', tile: 'sport' },
   { key: 'kortleken', icon: '📖', title: 'Kortleken', text: 'Alla 52 kort – namn på svenska och engelska.', badge: 'Lär dig', tile: 'deck' },
@@ -60,7 +61,7 @@ function renderCasino(root) {
 
       <div class="game-grid${paused ? ' is-paused' : ''}">
         ${GAMES.filter((g) => g.key !== 'sport' || state.settings.sportEnabled !== false).map(
-          (g) => `<button class="game-tile tile--${g.tile}" data-game="${g.key}">
+          (g) => `<button class="game-tile tile--${g.tile}${g.free ? ' is-free' : ''}" data-game="${g.key}">
             <span class="game-tile__badge">${g.badge}</span>
             <span class="game-tile__icon">${g.icon}</span>
             <h3>${g.title}</h3>
@@ -101,8 +102,8 @@ function renderCasino(root) {
   root.querySelectorAll('[data-game]').forEach((el) => {
     el.addEventListener('click', () => {
       sfx.click();
-      // Pausen stänger spelen men inte loggen.
-      if (paused && el.dataset.game !== 'historik') {
+      // Pausen stänger spelen men inte loggen och gratisspelen.
+      if (paused && el.dataset.game !== 'historik' && !el.classList.contains('is-free')) {
         toast(`Du är pausad ${pauseLabel} – plugga så länge`, 'bad');
         return;
       }

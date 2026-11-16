@@ -1137,6 +1137,43 @@ const samePay = (a, b) => ['straight', 'zero', 'dozen', 'column', 'even'].every(
   ['README beskriver bordsläget', /Roulette mot varandra/.test(readmeBj) && /samma hjul/.test(readmeBj)]
 ].forEach(([label, passed, extra]) => (passed ? ok(label, extra || '') : bad(label, 'roulettebord.js')));
 
+console.log('\nBallistik – gratis plinko');
+
+const blSrc = read('public/js/ballistik.js');
+const casinoSrc = read('public/js/casino.js');
+const appMainBl = read('public/js/main.js');
+const pockets = /const POCKETS = \[([^\]]+)\];/.exec(blSrc);
+
+[
+  ['spelet finns som vy', /registerView\('ballistik', renderBallistik\)/.test(blSrc)],
+  ['spelet laddas med appen', /import '\.\/ballistik\.js';/.test(appMainBl)],
+  ['lobbyn har en ruta', /key: 'ballistik'/.test(casinoSrc) && /free: true/.test(casinoSrc)],
+  ['rutan är med i menyn', /path: '\/kasino\/ballistik'/.test(appMainBl)],
+  [
+    'gratisspelet går att öppna i pausläge',
+    /el\.dataset\.game !== 'historik' && !el\.classList\.contains\('is-free'\)/.test(casinoSrc)
+  ],
+  ['inga mynt rörs', !/api\.(bet|credit|bonus|rouletteSpin)/.test(blSrc) && !/balance/.test(blSrc)],
+  [
+    'nio fack med mitten minst',
+    !!pockets && pockets[1].split(',').map((n) => Number(n)).join(',') === '100,60,30,15,5,15,30,60,100'
+  ],
+  ['facken räknas från bollens läge', /export function pocketIndex\(x, cfg = BALLISTIK\)/.test(blSrc)],
+  ['pinnarna byggs som en triangel', /const count = row \+ 2;/.test(blSrc) && /export function buildPegs/.test(blSrc)],
+  ['bollen studsar mot pinnar och väggar', /export function stepBall/.test(blSrc) && /cfg\.wallBounce/.test(blSrc)],
+  ['fysiken går i fasta steg', /fixedStep: 1 \/ 180/.test(blSrc) && /while \(acc >= cfg\.fixedStep/.test(blSrc)],
+  [
+    'en boll som vippar får inte hänga kvar',
+    /Date\.now\(\) - entry\.ball\.born > 12000/.test(blSrc)
+  ],
+  ['poängen sparas bara på enheten', /const STORE_KEY = 'ph\.ballistik'/.test(blSrc) && /storage\.set\(STORE_KEY/.test(blSrc)],
+  ['poängen går att nollställa', /#bl-reset/.test(blSrc) && /stats = \{ points: 0/.test(blSrc)],
+  ['mellanrum släpper en boll', /if \(e\.code === 'Space'/.test(blSrc) && /document\.onkeydown = onKey/.test(blSrc)],
+  ['spelet säger att det är gratis', /Gratis spel/.test(blSrc) && /kostar inga mynt/.test(blSrc)],
+  ['README beskriver ballistiken', /Ballistik/.test(readmeBj) && /plinko/i.test(readmeBj)],
+  ['README säger att det är gratis', /Ballistik[\s\S]{0,400}nga mynt/.test(readmeBj)]
+].forEach(([label, passed]) => (passed ? ok(label) : bad(label, 'ballistik')));
+
 console.log('\nAnti-fusk – kvitton, tak och serverns egna snurr');
 
 const antiSrc = apiSrc3;

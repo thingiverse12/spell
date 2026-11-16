@@ -37,12 +37,12 @@
 .game-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 18px; }
 
 /* Pausad spelare: spelen är låsta, loggen går fortfarande att öppna. */
-.game-grid.is-paused .game-tile:not([data-game="historik"]) {
+.game-grid.is-paused .game-tile:not([data-game="historik"]):not(.is-free) {
   opacity: .5;
   filter: grayscale(.35);
   cursor: not-allowed;
 }
-.game-grid.is-paused .game-tile:not([data-game="historik"]):hover { transform: none; }
+.game-grid.is-paused .game-tile:not([data-game="historik"]):not(.is-free):hover { transform: none; }
 
 .banner-strip--pause {
   background: color-mix(in srgb, var(--amber) 16%, transparent);
@@ -2701,4 +2701,117 @@
   gap: 6px;
   margin: 12px 0 4px;
   text-align: center;
+}
+
+/* ---------- Ballistik – gratis plinko ---------- */
+
+.tile--ballistik { --tile-bg: radial-gradient(120% 120% at 60% 0%, #0e7490 0%, #083344 48%, #02131a 100%); }
+
+.bl-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; margin-top: 18px; align-items: start; }
+.bl-board { background: var(--surface-2); }
+.bl-stage-wrap {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(61, 220, 151, .14), transparent 62%),
+    rgba(0, 0, 0, .3);
+}
+.bl-stage { position: relative; width: 720px; height: 530px; transform-origin: top left; }
+
+.bl-peg {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff6d8, #c9a54a 68%, #6b5117);
+  box-shadow: 0 0 10px rgba(231, 196, 106, .35);
+}
+
+.bl-ball {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #ffffff, #6ff0b8 46%, #17a06a 100%);
+  box-shadow: 0 0 16px rgba(111, 240, 184, .7);
+  transition: opacity .28s var(--ease);
+}
+.bl-ball.is-landed { opacity: 0; }
+
+.bl-aim {
+  position: absolute;
+  top: 22px;
+  left: 0;
+  width: 6px;
+  height: 34px;
+  border-radius: 3px;
+  background: linear-gradient(rgba(111, 240, 184, 0), rgba(111, 240, 184, .8));
+}
+.bl-launcher {
+  position: absolute;
+  top: 10px;
+  left: 0;
+  width: 22px;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(#f6e3a2, #a8842c);
+  box-shadow: 0 4px 14px rgba(231, 196, 106, .5);
+}
+
+.bl-pocket {
+  position: absolute;
+  height: 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  margin: 0 3px;
+  border-radius: 6px 6px 10px 10px;
+  font-family: var(--font-serif);
+  transition: transform .18s var(--ease), box-shadow .18s var(--ease);
+}
+.bl-pocket b { font-size: 20px; letter-spacing: .02em; }
+.bl-pocket span { font-size: 9px; text-transform: uppercase; letter-spacing: .12em; opacity: .72; }
+.bl-pocket--1 { background: linear-gradient(180deg, rgba(255, 85, 102, .24), rgba(255, 85, 102, .52)); border: 1px solid rgba(255, 85, 102, .55); color: #ffe1e5; }
+.bl-pocket--2 { background: linear-gradient(180deg, rgba(231, 196, 106, .22), rgba(231, 196, 106, .46)); border: 1px solid rgba(231, 196, 106, .5); color: #fbefcd; }
+.bl-pocket--3 { background: linear-gradient(180deg, rgba(212, 175, 55, .16), rgba(212, 175, 55, .34)); border: 1px solid rgba(212, 175, 55, .36); color: #f3e6c2; }
+.bl-pocket--4 { background: linear-gradient(180deg, rgba(61, 220, 151, .13), rgba(61, 220, 151, .26)); border: 1px solid rgba(61, 220, 151, .32); color: #dcf9ec; }
+.bl-pocket--5 { background: linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .12)); border: 1px solid rgba(255, 255, 255, .14); color: rgba(255, 255, 255, .82); }
+.bl-pocket.is-hit { transform: translateY(-3px) scale(1.03); box-shadow: 0 0 26px rgba(246, 227, 162, .55); }
+
+.bl-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.bl-hint { margin-left: auto; }
+
+.bl-pockets { display: grid; gap: 6px; margin-top: 12px; }
+.bl-pocket-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; font-size: 12.5px; }
+.bl-pocket-row__dot { width: 10px; height: 10px; border-radius: 50%; background: rgba(255, 255, 255, .2); }
+.bl-pocket-row__dot[data-tier="1"] { background: #ff5566; }
+.bl-pocket-row__dot[data-tier="2"] { background: #e7c46a; }
+.bl-pocket-row__dot[data-tier="3"] { background: #a8842c; }
+.bl-pocket-row__dot[data-tier="4"] { background: #3ddc97; }
+.bl-pocket-row__dot[data-tier="5"] { background: #6f7a70; }
+.bl-pocket-row__name { color: var(--muted); }
+.bl-pocket-row__count {
+  min-width: 28px;
+  text-align: right;
+  font-weight: 800;
+  color: #f6e7b0;
+  background: rgba(255, 255, 255, .05);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+.bl-bars { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; align-items: end; height: 78px; margin-top: 12px; }
+.bl-bar { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 3px; }
+.bl-bar span { display: block; width: 100%; min-height: 3px; border-radius: 4px 4px 2px 2px; background: linear-gradient(180deg, #f6e3a2, #8a6a1f); }
+.bl-bar b { font-size: 9.5px; color: var(--muted); }
+
+@media (max-width: 980px) {
+  .bl-layout { grid-template-columns: minmax(0, 1fr); }
+  .bl-hint { margin-left: 0; }
 }

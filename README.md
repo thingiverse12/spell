@@ -149,6 +149,10 @@ Adresser: `#/lasaren/idrott/las/idrott/3` (s. 26), `#/lasaren/kemi/fraga/…`,
 - **Roulette – bord** – spela mot varandra: 2–8 spelare satsar på **samma hjul**, ser varandras
   marker och får samma nummer. Samma odds som ensamspelet, inget mer husövertag (se nedan).
 - **Kortleken** – alla 52 kort + 2 jokrar med svenska och engelska namn.
+- **Ballistik** – gratis plinko: släpp en boll högst upp, se den studsa genom pinnarna och
+  landa i ett av nio fack (`#/kasino/ballistik`). Ytterfacken ger **100 p**, mitten **5 p**.
+  Spelet kostar inga mynt, betalar inte ut något och rör aldrig saldot – poäng, antal bollar och
+  bästa boll sparas bara på enheten. Se nedan.
 - **Anti-fusk** – varje insats får ett kvitto av servern och vinsten betalas bara ut mot det
   (och aldrig mer än oddsen kan ge). Rouletten dras av servern, så hjulet går inte att styra
   (se nedan). Ärliga vinster betalas ut precis som förut.
@@ -330,6 +334,26 @@ Samma europeiska hjul som vanliga rouletten, men alla sitter vid **samma bord**.
 Alla bordsanrop kräver ett eget konto (namn + PIN): `GET /api/roulette/tables`,
 `POST /api/roulette/table`, `GET /api/roulette/table?id=`, `POST /api/roulette/join`,
 `POST /api/roulette/bet` och `POST /api/roulette/leave`.
+
+### ⚪ Ballistik – gratis plinko
+
+Ett spel utan insats: saldot rör sig aldrig, ingen vinst betalas ut och inget sparas på servern.
+Det finns bara för att det är kul (och för att se fysiken jobba).
+
+- **Så spelas det.** Skjutaren högst upp glider fram och tillbaka. Tryck **Släpp boll** (eller
+  mellanslag) så trillar bollen ned genom 54 pinnar i nio rader och landar i ett av nio fack:
+  **100 – 60 – 30 – 15 – 5 – 15 – 30 – 60 – 100** närmast mitten ger minst, ytterfacken mest.
+  Var du släpper bollen spelar roll, men pinnarna avgör resten.
+- **Fysiken.** Tyngd, studs mot pinnar (returfaktor 0,42) och mot väggarna, plus en liten
+  slumpknuff i sidled vid varje träff – två likadana släpp ger aldrig exakt samma väg. Allt räknas
+  i **fasta steg på 1/180 sekund** så bollen aldrig kan hoppa igenom en pinne, och en boll som
+  ligger och vippar på en pinne landar ändå efter tolv sekunder.
+- **Poängen.** Poäng, antal bollar, bästa boll och en fördelning per fack sparas i
+  `localStorage` under `ph.ballistik` – alltså per enhet, inte per konto. **Nollställ** tömmer
+  allt. Spelet går att spela även när en spelare är pausad, eftersom det inte är spel om mynt.
+- **Ritat med div-element**, inte canvas: pinnar, bollar och fack är vanliga element som flyttas
+  med `transform`, så spelet fungerar i alla miljöer och går att testa utan canvas. Koden ligger i
+  `public/js/ballistik.js`.
 
 ### 🛡 Anti-fusk – kvitton, tak och ett hjul som servern drar
 
