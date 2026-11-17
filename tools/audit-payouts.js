@@ -1137,6 +1137,78 @@ const samePay = (a, b) => ['straight', 'zero', 'dozen', 'column', 'even'].every(
   ['README beskriver bordsläget', /Roulette mot varandra/.test(readmeBj) && /samma hjul/.test(readmeBj)]
 ].forEach(([label, passed, extra]) => (passed ? ok(label, extra || '') : bad(label, 'roulettebord.js')));
 
+console.log('\nHästarna – travbanan');
+
+const hastSrc = read('lib/api.js');
+const hastClient = read('public/js/hast.js');
+const hastCore = read('public/js/core.js');
+const hastCasino = read('public/js/casino.js');
+const hastMain = read('public/js/main.js');
+
+const hastOdds = /const HAST_HORSES = \[([\s\S]*?)\n\];/.exec(hastSrc);
+const oddsList = hastOdds
+  ? [...hastOdds[1].matchAll(/odds:\s*([\d.]+)/g)].map((m) => Number(m[1]))
+  : [];
+const hastSum = oddsList.reduce((sum, o) => sum + 1 / o, 0);
+const hastRtp = hastSum ? 1 / hastSum : 0;
+
+[
+  ['banan har åtta hästar med odds', oddsList.length === 8, oddsList.join(', ')],
+  [
+    'vinstchansen räknas ur oddsen, inte ur en påhittad tabell',
+    /const HAST_BOOK = HAST_HORSES\.map\(\(h\) => \(\{ \.\.\.h, chance: 1 \/ h\.odds \/ HAST_BOOK_SUM \}\)\)/.test(hastSrc),
+    'chance = (1/odds) / summan(1/odds)'
+  ],
+  [
+    'utbetalningen ligger över 100 % – spelaren går plus',
+    hastRtp > 1.2 && hastRtp < 1.6,
+    `${Math.round(hastRtp * 1000) / 10} %`
+  ],
+  [
+    'servern drar vinnaren med oddsen som vikter',
+    /function hastDraw\(\)/.test(hastSrc) && /crypto\.randomInt\(0, total\)/.test(hastSrc)
+  ],
+  [
+    'vinnaren står först i ordningen som klienten ritar',
+    /function hastOrder\(winner\)/.test(hastSrc) && /return \[winner, \.\.\.rest\];/.test(hastSrc)
+  ],
+  [
+    'insatsen dras och vinsten betalas ut av servern',
+    /'POST \/api\/hast\/race'/.test(hastSrc) &&
+      /bumpGame\(player, HAST_GAME, 'bet', amount\)/.test(hastSrc) &&
+      /logTransaction\(player, 'vinst', HAST_GAME, payout, player\.balance\)/.test(hastSrc),
+    'ingen klient-credit'
+  ],
+  [
+    'vinsten är insatsen gånger hästens odds',
+    /const payout = won \? Math\.min\(CREDIT_MAX, round2\(amount \* horse\.odds\)\) : 0;/.test(hastSrc)
+  ],
+  [
+    'spelet ligger utanför gummibandet – fasta odds',
+    !/luckPayout|luckFactor|luck\.js/.test(hastClient) &&
+      /const payout = won \? Math\.min\(CREDIT_MAX, round2\(amount \* horse\.odds\)\) : 0;/.test(hastSrc)
+  ],
+  [
+    'insatsen kontrolleras mot saldo och gränser',
+    /Lägsta insats är/.test(hastSrc) && /Högsta insats är/.test(hastSrc) && /amount > player\.balance/.test(hastSrc)
+  ],
+  ['pausade och avstängda nekas spela', /function hastPlayerOrError\(req, res\) \{\s*\n\s*return rubPlayerOrError\(req, res\);/.test(hastSrc)],
+  ['spelaren får banan och oddsen', /'GET \/api\/hast'/.test(hastSrc) && /hastBook\(\)/.test(hastSrc)],
+  ['klienten har metoder för banan och loppet', /async hast\(\)/.test(hastCore) && /async hastRace\(horseId, amount\)/.test(hastCore)],
+  ['klienten krediterar aldrig vinsten själv', !/api\.credit\('hast'/.test(hastClient) && /api\.hastRace\(/.test(hastClient)],
+  ['loppet ritas efter serverns ordning', /const order = Array\.isArray\(result\.order\)/.test(hastClient) && /elapsed\.set\(id, RACE_BASE_MS \+ i \* RACE_GAP_MS/.test(hastClient)],
+  ['banan behåller målpositionerna efter loppet', /render\(root, \{ track: false \}\)/.test(hastClient)],
+  ['vyn finns och nås', /registerView\('hast', renderHast\)/.test(hastClient) && /path: '\/kasino\/hast'/.test(hastMain)],
+  ['spelet laddas med appen', /import '\.\/hast\.js';/.test(hastMain)],
+  ['lobbyn har en ruta', /key: 'hast'/.test(hastCasino) && /tile: 'hast'/.test(hastCasino)],
+  ['oddsen visas med komma', /replace\('\.', ','\)/.test(hastClient)],
+  [
+    'selftestet provar hästen',
+    /hästarna: banan har åtta hästar/.test(hastSrc) && /hästarna: insatsen dras, loppet avgörs/.test(hastSrc)
+  ],
+  ['README beskriver hästarna', /Hästarna/.test(readmeBj) && /1\/odds/.test(readmeBj)]
+].forEach(([label, passed, extra]) => (passed ? ok(label, extra || '') : bad(label, 'hästarna')));
+
 console.log('\nBallistik – gratis plinko');
 
 const blSrc = read('public/js/ballistik.js');

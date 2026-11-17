@@ -149,6 +149,9 @@ Adresser: `#/lasaren/idrott/las/idrott/3` (s. 26), `#/lasaren/kemi/fraga/…`,
 - **Roulette – bord** – spela mot varandra: 2–8 spelare satsar på **samma hjul**, ser varandras
   marker och får samma nummer. Samma odds som ensamspelet, inget mer husövertag (se nedan).
 - **Kortleken** – alla 52 kort + 2 jokrar med svenska och engelska namn.
+- **Hästarna** – travbana med åtta hästar och fasta odds (`#/kasino/hast`). Välj häst,
+  lägg en insats och tryck på start: servern drar loppet, ritar ordningen och betalar ut
+  vinsten direkt. Oddsen ger **133,7 %** tillbaka i snitt. Se nedan.
 - **Ballistik** – gratis plinko: släpp en boll högst upp, se den studsa genom pinnarna och
   landa i ett av nio fack (`#/kasino/ballistik`). Ytterfacken ger **100 p**, mitten **5 p**.
   Spelet kostar inga mynt, betalar inte ut något och rör aldrig saldot – poäng, antal bollar och
@@ -334,6 +337,27 @@ Samma europeiska hjul som vanliga rouletten, men alla sitter vid **samma bord**.
 Alla bordsanrop kräver ett eget konto (namn + PIN): `GET /api/roulette/tables`,
 `POST /api/roulette/table`, `GET /api/roulette/table?id=`, `POST /api/roulette/join`,
 `POST /api/roulette/bet` och `POST /api/roulette/leave`.
+
+### 🐎 Hästarna – travbanan
+
+Åtta hästar, fasta odds och ett lopp som avgörs på servern.
+
+- **Så spelas det.** Klicka på en häst i banan (eller i listan), lägg insatsen och tryck
+  **Starta loppet**. Hästarna ritar ett lopp på några sekunder, målgången visas och vinsten
+  ligger på saldot direkt. **Nytt lopp** kör samma häst och insats igen.
+- **Oddsen.** `Åskan 4,5× · Nordanvind 6× · Silverpil 9× · Krut 12× · Månsken 15× ·
+  Tummeliten 22× · Vildvittra 33× · Yrväder 45×`. Vinstchansen för varje häst är
+  **(1/odds) delat med summan av alla (1/odds)** – alltså precis den chans oddsen utlovar –
+  och summan `1/4,5 + 1/6 + … + 1/45 = 0,748` ger **133,7 % tillbaka per satsad krona**.
+  Spelaren går alltså plus över tid, precis som i slotsen. Turen (gummibandet) rör inte
+  hästarna: det som står på hästen är det som betalas ut.
+- **Servern håller i tömmarna.** `POST /api/hast/race` kontrollerar konto, paus, insatsgränser
+  och saldo, drar insatsen, drar vinnaren (krypto-slump med oddsen som vikter), räknar
+  `insats × odds` och betalar ut. Klienten får bara en färdig ordning att rita, så det går
+  inte att välja häst efter målgång – och eftersom vinsten aldrig går genom `/api/credit`
+  behövs inget kvitto (anti-fusket gäller ändå: en efterhandscreditering utan kvitto ger 409).
+- **Logg och statistik.** Insats och vinst hamnar som vanligt i spelarens logg och i
+  adminpanelens statistik per spel (`hast`).
 
 ### ⚪ Ballistik – gratis plinko
 

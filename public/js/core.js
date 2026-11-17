@@ -1118,6 +1118,21 @@ export const api = {
     return data;
   },
 
+  async hast() {
+    const data = await request('/api/hast');
+    if (typeof data.balance === 'number' && state.player) state.player.balance = data.balance;
+    return data;
+  },
+
+  async hastRace(horseId, amount) {
+    const data = await request('/api/hast/race', {
+      method: 'POST',
+      body: { horseId, amount }
+    });
+    if (typeof data.balance === 'number' && state.player) state.player.balance = data.balance;
+    return data;
+  },
+
   async adminAntiCheat() {
     return request('/api/admin/anticheat');
   },
