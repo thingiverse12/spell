@@ -888,6 +888,7 @@ function renderSpelare(content, root, data) {
                 <button class="btn btn--sm btn--ghost" data-ban="${p.id}">${p.banned ? 'Släpp' : 'Stäng'}</button>
                 <button class="btn btn--sm btn--ghost" data-reset="${p.id}">Noll</button>
                 <button class="btn btn--sm btn--ghost" data-admin="${p.id}">${p.admin ? 'Ta bort admin' : 'Gör admin'}</button>
+                <button class="btn btn--sm btn--ghost" data-pin="${p.id}" title="Sätt en ny PIN-kod">PIN</button>
               </td>
             </tr>`).join('') || '<tr><td colspan="10" class="muted">Inga spelare ännu.</td></tr>'}
         </tbody>
@@ -939,6 +940,45 @@ function renderSpelare(content, root, data) {
               input.value = Number(input.value || 0) + Number(b.dataset.add);
             });
           });
+        }
+      });
+    });
+  });
+
+  content.querySelectorAll('[data-pin]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const player = data.players.find((p) => p.id === btn.dataset.pin);
+      if (!player) return;
+      openModal({
+        title: 'Ny PIN-kod',
+        sub: `${esc(player.name)} loggar in med namn och fyra siffror.`,
+        body: `<label class="field"><span>Ny PIN-kod (fyra siffror)</span>
+            <input class="input" id="pin-new" inputmode="numeric" maxlength="4" autocomplete="off"
+                   placeholder="••••" value="" /></label>
+          <p class="tiny muted">Koden syns aldrig i panelen efteråt – bara spelaren kan använda den.
+            Spara den på ett säkert ställe.</p>`,
+        actions: [
+          { label: 'Avbryt' },
+          {
+            label: 'Spara koden',
+            kind: 'primary',
+            onClick: async (close, modal) => {
+              const pin = String(modal.querySelector('#pin-new').value || '').trim();
+              if (!/^\d{4}$/.test(pin)) return toast('Koden måste vara fyra siffror', 'bad');
+              try {
+                await playerAction(player.id, 'pin', pin);
+                close();
+                toast(`PIN-koden för ${player.name} är ändrad`, 'ok');
+                renderAdmin(root);
+              } catch (err) {
+                toast(err.message, 'bad');
+              }
+            }
+          }
+        ],
+        onMount: (modal) => {
+          const input = modal.querySelector('#pin-new');
+          if (input) setTimeout(() => input.focus(), 60);
         }
       });
     });

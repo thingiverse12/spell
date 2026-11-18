@@ -490,6 +490,25 @@ Pausen sparas på spelaren (`paused`, `pausedUntil`) och styrs via
 `POST /api/admin/player` med `action: "pause"` och `value` = minuter (`0` = släpp,
 `-1` = tills vidare). Selftestet provar pausa, neka spel, plugga vidare och släppa.
 
+### 🔑 Ny PIN-kod till en spelare
+Har någon glömt sin kod finns knappen **PIN** på spelarens rad i adminpanelen
+(fliken **Spelare**). Skriv fyra siffror och spara:
+
+- Koden byts ut direkt – både saltet och hashen skrivs om, så den gamla koden
+  slutar gälla i samma stund. Ingen väntan, ingen ny inloggning behövs.
+- Panelen visar aldrig koden efteråt. Den finns bara som hash i databasen, så
+  skriv upp koden och ge den till spelaren.
+- Koden måste vara **fyra siffror** (`0609` går bra – inledande nolla bevaras).
+  Servern svarar `400` på allt annat, till exempel `609` eller bokstäver.
+- Spelaren som redan är inloggad blir inte utloggad – den nya koden gäller nästa
+  gång hen loggar in.
+- Bytet hamnar i spelarens egen logg som **🔑 PIN-kod ändrad**, så det syns att
+  personalen varit där.
+
+Samma sak kan göras direkt i databasen: sätt `salt` och `pinHash` på spelaren i
+`casino_state`, där `pinHash = sha256(salt + '::' + kod)`. Båda måste bytas –
+gammalt salt med ny hash ger `401`.
+
 ### 🏆 Rikast – topplistan
 Spelhallen har en egen topplista (`/kasino/rikast`, menyval **Rikast** och rutan
 **Rikast** i lobbyn) som svarar på frågan *vem har mest pengar?*

@@ -1257,6 +1257,14 @@ export const localAdmin = {
       p.screenVisits = 0;
       p.screenLast = 0;
     }
+    else if (action === 'pin') {
+      /* I lokalt läge finns ingen riktig inloggning – men koden ska ändå
+         gå att sätta så panelen beter sig likadant. */
+      const pin = String(value == null ? '' : value).trim();
+      if (!/^\d{4}$/.test(pin)) throw new Error('PIN-koden måste vara fyra siffror');
+      p.pin = pin;
+      p.hasPin = true;
+    }
     else if (action === 'reset') {
       p.balance = localSettings().startBalance;
       p.wagered = 0;

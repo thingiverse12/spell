@@ -1794,6 +1794,29 @@ console.log('\nPersonal på kontot');
   ['README beskriver personal på kontot', /admin helt och hållet|Personal på kontot/i.test(read('README.md'))]
 ].forEach(([label, passed]) => (passed ? ok(label) : bad(label, 'personal')));
 
+/* ------------------------------ PIN-koder ----------------------------------
+   En spelare som glömt sin kod ska kunna få en ny av personalen. Kontrollerna
+   ser att bytet byter salt också (annars matchar ingen hash), att bara fyra
+   siffror släpps igenom och att koden aldrig skickas tillbaka till panelen. */
+console.log('\nPIN-koder');
+[
+  ['panelen har en PIN-knapp per spelare', /data-pin="\$\{p\.id\}"/.test(adminSrcAdm)],
+  ['knappen öppnar en ruta med fyra siffror', /id="pin-new"[\s\S]{0,200}maxlength="4"/.test(adminSrcAdm)],
+  ['koden skickas som text', /playerAction\(player\.id, 'pin', pin\)/.test(adminSrcAdm) && /String\(modal\.querySelector\('#pin-new'\)\.value/.test(adminSrcAdm)],
+  ['klienten kräver fyra siffror', /if \(!\/\^\\d\{4\}\$\/\.test\(pin\)\) return toast/.test(adminSrcAdm)],
+  ['servern har åtgärden pin', /action === 'pin'/.test(apiSrcAdm)],
+  ['servern kräver fyra siffror', /\^\\d\{4\}\$\/\.test\(pin\)\) return json\(res, 400/.test(apiSrcAdm)],
+  ['saltet byts ut samtidigt som hashen', /player\.salt = uid\(8\);\s*\n\s*player\.pinHash = hashPin\(pin, player\.salt\)/.test(apiSrcAdm)],
+  ['bytet loggas hos spelaren', /logTransaction\(player, 'admin', 'PIN-kod ändrad'/.test(apiSrcAdm)],
+  [
+    'svaret innehåller ingen kod',
+    !/json\(res, 200, \{[^}]*pinHash/.test(apiSrcAdm) && /function publicPlayer/.test(apiSrcAdm)
+  ],
+  ['lokalt läge känner igen pin', /action === 'pin'/.test(read('public/js/core.js'))],
+  ['selftestet provar bytet', /check\(\s*\n?\s*'admin byter PIN-koden'/.test(apiSrcAdm)],
+  ['README beskriver ny PIN-kod', /Ny PIN-kod till en spelare/i.test(read('README.md'))]
+].forEach(([label, passed]) => (passed ? ok(label) : bad(label, 'pin')));
+
 console.log(
   failures === 0
     ? '\nAlla kontroller gick igenom ✅\n'
