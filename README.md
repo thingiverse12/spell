@@ -61,19 +61,28 @@ Två saker kontrolleras: vad som **skrivs** och vad som **syns i bild**.
 ### Chatten
 
 `src/moderation.js` är en liten, beroendefri ordlista som läser samma
-meddelande på tre sätt, så att enkel kryptering inte hjälper:
+meddelande på flera sätt, så att enkel kryptering inte hjälper:
 
 | Sätt | Vad det gör | Exempel som fastnar |
 | --- | --- | --- |
 | `plain` | leet avkodas (`@`→a, `1`→i, `3`→e), allt som inte är bokstäver tas bort | `f!tt@n`, `f1tta`, `fiiiiittan` |
 | `strict` | symboler och siffror blir **avgränsare** i stället för bokstäver | `k@?u?k`, `k@?u?k?e?n`, `k.u.k` |
-| `fuzzy` | enstaka bokstäver i ett ord får hoppas över, och enskilda bokstäver limmas ihop | `k.a.u.k`, `k@a@u@k`, `k a u k`, `f1iitt4` |
+| `fuzzy` | enstaka bokstäver i ett ord får hoppas över, och enskilda bokstäver limmas ihop | `k.a.u.k`, `k@a@u@k`, `k a u k`, `f1iitt4`, `suxg mig` |
+| `runs` | dubblade bokstäver och brus kollapsar | `kuuuk`, `ssnnoopppp`, `kaaauuuk` |
+| `varannan` | ordet läses i varannan bokstav | `kauak`, `sanaoapap`, `vaaagaianaa` |
+| `accent` | `å`, `ä`, `ö` behåller sina punkter och matchas som helt ord | `bög`, `rövhål`, `kåt`, `k@?u?k`-varianten `r.ö.v.h.å.l` |
 
 Korta ord (`kuk`, `hora`, `rape` …) matchas från **början av ett ord**, så att
-`horan` och `kuken` fastnar men `grape` inte blir `rape`. En liten vitlista
-(`kruka`, `klunk`, `dricka`, `nacken`, `bogen`, `negera`) ser till att
-vanliga svenska ord inte fastnar. Ordlistan har också byggts ut
-med böjningar och synonymer på både svenska och engelska.
+`horan` och `kuken` fastnar men `grape` inte blir `rape`. Några ord (`stånd`,
+`transa`, `mongo`) räknas bara som **eget ord**, så att `förstånd`,
+`transaktion` och `mongodb` går fria. En liten vitlista (`kruka`, `klunk`,
+`dricka`, `nacken`, `bogen`, `höra`, `negera`) ser till att vanliga svenska
+ord inte fastnar. Ordlistan har också byggts ut med böjningar och synonymer på
+både svenska och engelska.
+
+Filtret är en heuristik, inte en garanti. Det som ändå slinker igenom – till
+exempel en brusbokstav mellan **varje** bokstav i en fras (`taaa aaava adaiag`)
+– fångas av **Rapportera personen**, som är den riktiga backstoppen.
 
 Den delas av klienten och servern:
 
@@ -123,9 +132,11 @@ npm test    # hall → ws → session → moderation → visual-guard → funkti
 ```
 
 `tests/moderation.mjs` testar obfuskering (`k@?u?k`, `k.a.u.k`, `k a u k`,
-`k@?u?k?e?n`, `n?i?g?g?e?r`) och att vanliga meningar som "vi ses om sex
-minuter", "jag dricker kaffe", "kruka med blommor" och "I am eating a
-cucumber" **inte** fastnar. `tests/visual-guard.mjs` ritar syntetiska rutor:
+`k@?u?k?e?n`, `n?i?g?g?e?r`, `kuuuk`, `kauak`, `naxken`, `@+n+u+5`, `bög`,
+`kxåt`, `r.ö.v.h.å.l`) och att **varje ord i listan** fastnar i klartext. Lika
+viktigt: att vanliga meningar som "vi ses om sex minuter", "jag dricker
+kaffe", "kruka med blommor", "bogen och nacken", "förstånd", "jag hör
+dig", "I am eating a cucumber" och "the count is wrong" **inte** fastnar. `tests/visual-guard.mjs` ritar syntetiska rutor:
 en bar överkropp ska flaggas, ett ansikte i närbild ska släppas igenom.
 
 ## Publicera på Vercel

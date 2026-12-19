@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 
-import { scanText, normalise, categoryLabel, chunkList } from '../src/moderation.js';
+import { scanText, normalise, categoryLabel, chunkList, TERMS } from '../src/moderation.js';
 
 const test = (name, fn) => {
   fn();
@@ -117,6 +117,54 @@ test('words that only look like a match stay quiet', () => {
     'dricka', 'dricker', 'dricka kaffe', 'nacken', 'nacke', 'nackar',
     'grape', 'grapefrukt', 'rappen', 'rapp musik', 'bogen', 'bogsera',
     'horda', 'negera', 'negerar', 'pension', 'skruva', 'frukost',
+  ];
+  for (const text of innocent) {
+    const verdict = scanText(text);
+    assert.equal(verdict.flagged, false, `"${text}" hit ${verdict.matches}`);
+  }
+});
+
+test('doubled letters, every-second letters and stray noise are caught', () => {
+  const cases = [
+    'kuuuk', 'ssnnoopppp', 'kaaauuuk', 'snooooppp',
+    'kauak', 'sanaoapap', 'faiatataa', 'vaaagaianaa',
+    'naxken', 'nakean', 'suxg mig', 'skicka naxket', 'tax av dig',
+  ];
+  for (const text of cases) {
+    assert.equal(scanText(text).flagged, true, `"${text}" should be caught`);
+  }
+});
+
+test('leet letters survive with symbols around them', () => {
+  for (const text of ['k@?u?k', '@+n+u+5', 'p+0+r+r', 'f+1+t+t+@', 'f1iitt4', 'h0ra', 'd1ck', 'p0rr']) {
+    assert.equal(scanText(text).flagged, true, `"${text}" should be caught`);
+  }
+});
+
+test('å, ä and ö keep their dots, so the slurs still match', () => {
+  for (const text of ['bög', 'bögar', 'bögen', 'röv', 'röven', 'rövhål', 'kåt', 'kåthet', 'din hora', 'horan', 'r.ö.v.h.å.l', 'kxåt']) {
+    assert.equal(scanText(text).flagged, true, `"${text}" should be caught`);
+  }
+});
+
+test('every word in the list is caught in plain text', () => {
+  const missing = TERMS.filter((term) => !scanText(term).flagged);
+  assert.deepEqual(missing, [], `missed: ${missing.join(', ')}`);
+});
+
+test('phrases are caught with noise between the words', () => {
+  for (const text of ['sug mig', 'suxg mig', 'ta av dig', 't+a+ +a+v+ +d+i+g', 'kl@ av dig', 'visa brösten']) {
+    assert.equal(scanText(text).flagged, true, `"${text}" should be caught`);
+  }
+});
+
+test('the innocent twins of the new rules stay quiet', () => {
+  const innocent = [
+    'katt', 'katapult', 'katalog', 'bogen', 'bogsera', 'rovdjur', 'höra',
+    'jag hör dig', 'förstånd', 'ståndpunkt', 'transaktion', 'mongodb',
+    'count', 'discount', 'account', 'programmerar', 'Python', 'peacock',
+    'raccoon', 'packa väskan', 'en karta över stan', 'jag ska diska tallrikarna',
+    'vi ses i morgon', 'det är slut nu', 'äckel',
   ];
   for (const text of innocent) {
     const verdict = scanText(text);
