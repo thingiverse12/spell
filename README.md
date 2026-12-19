@@ -52,6 +52,32 @@ bild eller ljud.
 * hoppar du får den andra veta det och hamnar i kön igen
 * stänger du fliken får partnern `peer-left` och räknaren uppdateras
 
+## Publicera på Vercel
+
+Sajten ligger färdig för Vercel: statiska filer i roten plus **en enda
+funktion** som kör samma WebSocket-gateway som den lokala servern.
+
+* `vercel.json` – statisk output från roten (`installCommand: echo skip`,
+  `buildCommand: echo static`) och en rewrite `/ws → /api/ws`.
+* `api/ws.js` – exporterar en `http.Server` med gatewayen påkopplad. Vercel
+  tar emot WebSocket-uppgraderingar på Node-funktioner (GA sedan 20 oktober
+  2026) och skickar `upgrade`-händelsen till servern, precis som `ws` gör.
+* `server/gateway.mjs` – delas av `server.mjs` och funktionen, så lokalt och
+  publikt beteende är identiskt.
+
+Två saker att känna till med Vercel:
+
+1. En anslutning stängs när funktionen når sin maxtid (300 s på Hobby).
+   Klienten återansluter automatiskt, men ett pågående samtal bryts. Vill du
+   ha längre samtal behöver signaleringen flytta till en egen server.
+2. `Hall` håller kön i minnet och en anslutning är knuten till en instans. Vid
+   lite trafik landar alla på samma instans; skalar det behöver kön och
+   närvaron flytta till t.ex. Redis eller Vercel KV.
+
+```bash
+npx vercel --prod     # eller koppla repot i Vercel-dashboarden
+```
+
 ## Filer
 
 ```
@@ -65,10 +91,13 @@ src/media.js          kamera/mikrofon, svenska felmeddelanden, testläge
 src/countries.js      länder, kön och filter
 src/store.js          sparade val i localStorage
 src/ui.js             DOM-hjälpare, bottenark, toast
-server.mjs            statisk server + /ws
+server.mjs            statisk server + /ws (lokal drift)
+api/ws.js             samma gateway som Vercel-funktion
+server/gateway.mjs    kopplar ihop http-servern med kön och protokollet
 server/ws.mjs         WebSocket-protokollet för hand (inga beroenden)
 server/hall.mjs       matchning
-tests/                hall, ws (riktig server), session, boot (jsdom)
+vercel.json           statisk output + rewrite för /ws
+tests/                hall, ws (riktig server), session, funktion, boot (jsdom)
 ```
 
 ## Bra att veta
