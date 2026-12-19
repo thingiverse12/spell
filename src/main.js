@@ -36,6 +36,7 @@ const dom = {
   pickGender: $('#pickGender'),
   pickCountry: $('#pickCountry'),
   tabStart: $('#tabStart'),
+  startCta: $('#startCta'),
   chatPanel: $('#chatPanel'),
   chatLog: $('#chatLog'),
   chatForm: $('#chatForm'),
@@ -339,10 +340,13 @@ function stopEverything() {
   hideStage();
 }
 
-dom.tabStart.addEventListener('click', () => {
+function toggleCall() {
   if (session.state === 'idle') startCall();
   else stopEverything();
-});
+}
+
+dom.tabStart.addEventListener('click', toggleCall);
+dom.startCta?.addEventListener('click', toggleCall);
 
 dom.cancelSearch.addEventListener('click', () => stopEverything());
 dom.btnHangup.addEventListener('click', () => {

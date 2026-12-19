@@ -195,7 +195,9 @@ assert.equal($('#tabbar').children.length, 5);
 ok('filters, logo and tab bar are in place');
 
 // ── start a call ──────────────────────────────────────────
-click('#tabStart');
+assert.ok($('#startCta'), 'the big start button under the logo must exist');
+assert.match(text('#startCta'), /Starta videochatt/);
+click('#startCta');
 await settle();
 assert.equal($('#sheet').hidden, false, 'first start asks you to accept the rules');
 assert.equal(text('#sheetTitle'), 'Regler');
@@ -218,7 +220,7 @@ assert.deepEqual(sockets[0].sentOf('find')[0], {
   gender: 'annat',
   want: 'alla',
 });
-ok('pressing the TV tab opens the camera and searches');
+ok('the start button under the logo opens the camera and searches');
 
 // ── a match arrives ───────────────────────────────────────
 sockets[0].serverSend({ t: 'matched', role: 'callee', peer: { id: 'b1', country: 'NO', gender: 'tjej' } });
@@ -284,6 +286,13 @@ await settle();
 assert.equal($('#stage').hidden, true, 'hanging up returns to the landing page');
 assert.equal(sockets[0].sentOf('stop').length >= 1, true);
 ok('hanging up goes back home');
+
+// the tab bar TV keeps working as a second way in
+click('#tabStart');
+await until(() => $('#stage').hidden === false, 'the tab bar button also starts a call');
+click('#tabStart');
+await until(() => $('#stage').hidden === true, 'and stops it again');
+ok('the TV tab still starts and stops a call');
 
 // ── errors do not leave a dead screen ─────────────────────
 sockets[0].serverSend({ t: 'peer-left', reason: 'disconnected' });
