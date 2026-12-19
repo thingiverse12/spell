@@ -60,9 +60,22 @@ Två saker kontrolleras: vad som **skrivs** och vad som **syns i bild**.
 
 ### Chatten
 
-`src/moderation.js` är en liten, beroendefri ordlista med normalisering, så
-att `f!tt@n`, `f i t t a n` och `fiiiiittan` träffar samma regel. Den delas av
-klienten och servern:
+`src/moderation.js` är en liten, beroendefri ordlista som läser samma
+meddelande på tre sätt, så att enkel kryptering inte hjälper:
+
+| Sätt | Vad det gör | Exempel som fastnar |
+| --- | --- | --- |
+| `plain` | leet avkodas (`@`→a, `1`→i, `3`→e), allt som inte är bokstäver tas bort | `f!tt@n`, `f1tta`, `fiiiiittan` |
+| `strict` | symboler och siffror blir **avgränsare** i stället för bokstäver | `k@?u?k`, `k@?u?k?e?n`, `k.u.k` |
+| `fuzzy` | enstaka bokstäver i ett ord får hoppas över, och enskilda bokstäver limmas ihop | `k.a.u.k`, `k@a@u@k`, `k a u k`, `f1iitt4` |
+
+Korta ord (`kuk`, `hora`, `rape` …) matchas från **början av ett ord**, så att
+`horan` och `kuken` fastnar men `grape` inte blir `rape`. En liten vitlista
+(`kruka`, `klunk`, `dricka`, `nacken`, `bogen`, `negera`) ser till att
+vanliga svenska ord inte fastnar. Ordlistan har också byggts ut
+med böjningar och synonymer på både svenska och engelska.
+
+Den delas av klienten och servern:
 
 * **Klienten** kontrollerar texten innan den skickas och visar en röd rad i
   chatten: *"Meddelandet skickades inte. Sexuellt innehåll är inte tillåtet här."*
@@ -109,10 +122,11 @@ hos användaren.
 npm test    # hall → ws → session → moderation → visual-guard → funktion → boot
 ```
 
-`tests/moderation.mjs` testar bland annat att vanliga meningar som
-"vi ses om sex minuter" och "I am eating a cucumber" **inte** fastnar, och
-`tests/visual-guard.mjs` ritar syntetiska rutor: en bar överkropp ska flaggas,
-ett ansikte i närbild ska släppas igenom.
+`tests/moderation.mjs` testar obfuskering (`k@?u?k`, `k.a.u.k`, `k a u k`,
+`k@?u?k?e?n`, `n?i?g?g?e?r`) och att vanliga meningar som "vi ses om sex
+minuter", "jag dricker kaffe", "kruka med blommor" och "I am eating a
+cucumber" **inte** fastnar. `tests/visual-guard.mjs` ritar syntetiska rutor:
+en bar överkropp ska flaggas, ett ansikte i närbild ska släppas igenom.
 
 ## Publicera på Vercel
 
@@ -177,6 +191,8 @@ tests/                hall, ws, session, moderation, visual-guard, funktion, boo
 * Ingen databas och inga konton: inget sparas på servern, chatten finns bara
   i minnet under samtalet. En paus (60 s) räknas per anslutning – laddar du om
   sidan börjar du på noll igen.
-* Modereringen är ordlistebaserad och kan kringgås av någon som verkligen vill.
-  Den stoppar det uppenbara, och **Rapportera** är det som faktiskt tar bort
-  en person ur samtalet.
+* Modereringen är ordlistebaserad. Den tar symboler, siffror, mellanslag,
+  upprepade bokstäver och enstaka insmugna tecken, men den kan fortfarande
+  kringgås av någon som verkligen vill (till exempel genom att byta ut
+  bokstäver mot helt andra bokstäver). **Rapportera** är det som faktiskt tar
+  bort en person ur samtalet.

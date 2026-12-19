@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 
-import { scanText, normalise, categoryLabel } from '../src/moderation.js';
+import { scanText, normalise, categoryLabel, chunkList } from '../src/moderation.js';
 
 const test = (name, fn) => {
   fn();
@@ -29,6 +29,18 @@ test('ordinary chat is never flagged', () => {
     'I am eating a cucumber',
     'jag gillar att spela gitarr',
     'hejdå, ha en bra dag',
+    'jag dricker kaffe',
+    'hur kul kille',
+    'pension och skatt',
+    'bogen och nacken',
+    'kruka med blommor',
+    'en klunk vatten',
+    'negera påståendet',
+    'rapp musik',
+    'en horda av fåglar',
+    'vi ses om sex minuter',
+    'jag ska se på analysen',
+    'jag är 15 år',
   ];
   for (const text of clean) {
     const verdict = scanText(text);
@@ -67,6 +79,55 @@ test('spacing, dots and symbols do not hide a word', () => {
   for (const text of ['k.u.k', 'k-u-k', 'hor@', 'f!tt4n', 'slampa!!']) {
     assert.equal(scanText(text).flagged, true, `"${text}"`);
   }
+});
+
+test('symbols squeezed between the letters are dropped, not decoded', () => {
+  // The case that started this: @ and ? must not turn into letters.
+  const cases = [
+    'k@?u?k',
+    'k@u?k',
+    'K@?U?K',
+    'k@?u?k!',
+    'k?u?k?',
+    'k-?-u-?-k',
+    'k@?u?k?e?n',
+    'jag gillar din k@?u?k',
+    'f@?i?t?t?a',
+    'h?o?r?a',
+    'n?i?g?g?e?r',
+    's l a m p a',
+    'b!?t?c?h',
+  ];
+  for (const text of cases) {
+    const verdict = scanText(text);
+    assert.equal(verdict.flagged, true, `"${text}" should be caught`);
+  }
+});
+
+test('a letter squeezed in between the letters is caught too', () => {
+  // "k.a.u.k" -> the dots are separators, the a is noise inside the word.
+  for (const text of ['k.a.u.k', 'k@a@u@k', 'k a u k', 'k_u_k', 'k*a*u*k']) {
+    assert.equal(scanText(text).flagged, true, `"${text}"`);
+  }
+});
+
+test('words that only look like a match stay quiet', () => {
+  const innocent = [
+    'kruka', 'krukor', 'krukväxt', 'klunk', 'klunka', 'klunkar',
+    'dricka', 'dricker', 'dricka kaffe', 'nacken', 'nacke', 'nackar',
+    'grape', 'grapefrukt', 'rappen', 'rapp musik', 'bogen', 'bogsera',
+    'horda', 'negera', 'negerar', 'pension', 'skruva', 'frukost',
+  ];
+  for (const text of innocent) {
+    const verdict = scanText(text);
+    assert.equal(verdict.flagged, false, `"${text}" hit ${verdict.matches}`);
+  }
+});
+
+test('chunks glue single letters back together', () => {
+  assert.deepEqual(chunkList('k a u k'), ['kauk']);
+  assert.deepEqual(chunkList('k.a.u.k'), ['kauk']);
+  assert.deepEqual(chunkList('hej k u k'), ['hej', 'kuk']);
 });
 
 test('an empty message is not a violation', () => {
