@@ -3,6 +3,8 @@
 Slumpmässig videochatt i webbläsaren. Du trycker på TV-ikonen, ger kameran
 åtkomst och matchas med en främling. Inget konto, inget att installera.
 
+**Live:** https://naratv-livid.vercel.app
+
 Designen följer mobilskissen: brusig mörk bakgrund, TV-logotyp, grön
 räknare med antal personer online, två filter (`JAG ÄR`, `LAND`),
 kameraförhandsvisning med regler-texten och en vit flikrad längst ner.
