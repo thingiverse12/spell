@@ -3,9 +3,13 @@
 // Pure logic: it never touches sockets directly, it only calls client.send().
 // That keeps it easy to unit test with fake clients.
 
+import { scanText } from '../src/moderation.js';
+
 const WIDEN_AFTER = 4000; // look outside your country after this long
 const AVOID_REPEAT = 8000; // don't pair the same two people straight again
 const MAX_CHAT = 300;
+const STRIKES_BEFORE_COOLDOWN = 3;
+const COOLDOWN_MS = 60_000;
 
 export const GENDERS = ['kille', 'tjej', 'annat'];
 export const WANTS = ['alla', 'kille', 'tjej'];
@@ -58,6 +62,8 @@ export class Hall {
     client.lastPeer = null;
     client.lastPeerAt = 0;
     client.chatTimes = [];
+    client.strikes = 0;
+    client.cooldownUntil = 0;
     this.clients.add(client);
     this.onOnline(this.online);
     return this;
@@ -90,6 +96,11 @@ export class Hall {
   }
 
   find(client, prefs = {}) {
+    const until = client.cooldownUntil || 0;
+    if (until > this.now()) {
+      client.send({ t: 'cooldown', seconds: Math.ceil((until - this.now()) / 1000) });
+      return false;
+    }
     this.setPrefs(client, prefs);
     if (this.pairs.has(client)) this.unpair(client, 'left');
     if (!this.queue.includes(client)) {
@@ -160,6 +171,29 @@ export class Hall {
     const peer = this.pairs.get(client);
     const text = cleanText(raw);
     if (!peer || !text) return false;
+
+    // The server is the one that decides: nothing that breaks the rules is
+    // ever relayed, even if a client skips its own check.
+    const verdict = scanText(text);
+    if (verdict.flagged) {
+      client.strikes = (client.strikes || 0) + 1;
+      const kicked = client.strikes >= STRIKES_BEFORE_COOLDOWN;
+      peer.send({ t: 'chat-blocked' });
+      client.send({
+        t: 'moderated',
+        action: kicked ? 'cooldown' : 'blocked',
+        strikes: client.strikes,
+        categories: verdict.categories,
+      });
+      if (kicked) {
+        client.cooldownUntil = this.now() + COOLDOWN_MS;
+        this.unpair(client, 'moderated');
+        this.dropFromQueue(client);
+        client.send({ t: 'cooldown', seconds: Math.round(COOLDOWN_MS / 1000) });
+        client.send({ t: 'idle' });
+      }
+      return false;
+    }
 
     const at = this.now();
     client.chatTimes = client.chatTimes.filter((t) => at - t < 5000);

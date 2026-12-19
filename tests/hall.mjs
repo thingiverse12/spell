@@ -180,4 +180,66 @@ test('stop clears the queue', () => {
   assert.equal(a.last().t, 'idle');
 });
 
+test('sexual or hateful chat never reaches the other person', () => {
+  hall = new Hall({ now, onOnline() {} });
+  const a = person('a');
+  const b = person('b');
+  hall.add(a).add(b);
+  hall.find(a, { country: 'SE' });
+  hall.find(b, { country: 'SE' });
+  a.inbox.length = 0;
+  b.inbox.length = 0;
+
+  assert.equal(hall.chat(a, 'hej! hur mår du?'), true);
+  assert.equal(b.last().t, 'chat');
+
+  b.inbox.length = 0;
+  assert.equal(hall.chat(a, 'skicka nudes'), false, 'blocked, not relayed');
+  assert.equal(b.types().includes('chat'), false, 'the partner never sees it');
+  assert.equal(b.last().t, 'chat-blocked');
+  assert.equal(a.last().t, 'moderated');
+  assert.equal(a.last().action, 'blocked');
+  assert.equal(a.last().strikes, 1);
+});
+
+test('obfuscated sexual text is blocked as well', () => {
+  hall = new Hall({ now, onOnline() {} });
+  const a = person('a');
+  const b = person('b');
+  hall.add(a).add(b);
+  hall.find(a, { country: 'SE' });
+  hall.find(b, { country: 'SE' });
+  b.inbox.length = 0;
+  assert.equal(hall.chat(a, 'f!tt@n'), false);
+  assert.equal(b.types().includes('chat'), false);
+});
+
+test('three strikes pause the person and take them out of the call', () => {
+  hall = new Hall({ now, onOnline() {} });
+  const a = person('a');
+  const b = person('b');
+  hall.add(a).add(b);
+  hall.find(a, { country: 'SE' });
+  hall.find(b, { country: 'SE' });
+
+  hall.chat(a, 'hora');
+  hall.chat(a, 'jag ska döda dig');
+  clock += 5_100;
+  hall.chat(a, 'kuk');
+  assert.equal(a.last().t, 'idle');
+  assert.ok(a.types().includes('cooldown'));
+  assert.equal(b.last().t, 'peer-left');
+  assert.equal(b.last().reason, 'moderated');
+  assert.equal(hall.waiting, 0);
+
+  // Matching again is refused while the pause lasts.
+  a.inbox.length = 0;
+  assert.equal(hall.find(a, { country: 'SE' }), false);
+  assert.equal(a.last().t, 'cooldown');
+  assert.ok(a.last().seconds > 0);
+
+  clock += 61_000;
+  assert.equal(hall.find(a, { country: 'SE' }), true, 'back after the pause');
+});
+
 console.log('\nhall ok');

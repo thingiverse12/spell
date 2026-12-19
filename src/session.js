@@ -58,6 +58,10 @@ export class Session {
     this.signal.on('signal', (msg) => this.onSignal(msg));
     this.signal.on('peer-left', () => this.onPeerLeft());
     this.signal.on('chat', (msg) => this.emit('chat', { text: msg.text, ts: msg.ts, mine: false }));
+    // Moderation comes from the server, which is the one that decides.
+    this.signal.on('chat-blocked', () => this.emit('chat-blocked'));
+    this.signal.on('moderated', (msg) => this.emit('moderated', msg));
+    this.signal.on('cooldown', (msg) => this.emit('cooldown', msg));
     this.signal.on('idle', () => {
       if (this.state !== 'idle') this.setState('idle');
     });

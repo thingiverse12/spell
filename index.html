@@ -78,6 +78,20 @@
     <video id="remoteVideo" class="stage-video" playsinline autoplay aria-label="Personen du pratar med"></video>
     <div class="stage-scrim" aria-hidden="true"></div>
 
+    <div class="stage-cover" id="stageCover" role="alertdialog" aria-labelledby="coverTitle" aria-describedby="coverText" hidden>
+      <div class="cover-card">
+        <span class="cover-icon" aria-hidden="true">🛡️</span>
+        <h2 id="coverTitle">Bilden är dold</h2>
+        <p id="coverText">Säkerhetskontrollen har sett mycket hud i bild. Nakenhet och sexuellt innehåll är inte tillåtet på NäraTV.</p>
+        <div class="cover-actions">
+          <button class="btn green block" id="coverNext" type="button">Nästa person</button>
+          <button class="btn quiet block" id="coverReport" type="button">Rapportera personen</button>
+          <button class="cover-link" id="coverShow" type="button">Visa bilden ändå</button>
+        </div>
+        <p class="cover-note">Bilden kontrolleras bara i din webbläsare. Inga bildrutor skickas någonstans.</p>
+      </div>
+    </div>
+
     <div class="stage-top">
       <span class="peer-chip" id="peerChip" hidden><span id="peerFlag">🌍</span><span id="peerName">Främling</span></span>
       <span class="call-timer" id="callTimer" hidden>00:00</span>
@@ -143,6 +157,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
       </header>
+      <p class="chat-warn" id="chatWarn" role="status" hidden></p>
       <div class="chat-log" id="chatLog"></div>
       <form class="chat-form" id="chatForm">
         <input id="chatInput" type="text" maxlength="300" autocomplete="off" placeholder="Skriv ett meddelande…" aria-label="Meddelande" />

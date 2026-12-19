@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.mjs",
     "dev": "node server.mjs",
-    "test": "node tests/hall.mjs && node tests/ws.mjs && node tests/session.mjs && node tests/function.mjs && node tests/boot.mjs"
+    "test": "node tests/hall.mjs && node tests/ws.mjs && node tests/session.mjs && node tests/moderation.mjs && node tests/visual-guard.mjs && node tests/function.mjs && node tests/boot.mjs"
   },
   "devDependencies": {
     "jsdom": "^31.3.0"

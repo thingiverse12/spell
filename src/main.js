@@ -5,6 +5,8 @@ import { Media, inFrame } from './media.js';
 import { Session } from './session.js';
 import { COUNTRIES, GENDERS, WANTS, findCountry, findGender } from './countries.js';
 import { loadPrefs, savePrefs, clearPrefs } from './store.js';
+import { scanText, categoryLabel } from './moderation.js';
+import { VisualGuard, createSampler, analyseFrame } from './visual-guard.js';
 import {
   $, el, formatCount, toast, openSheet, closeSheet, bindSheetDismiss,
 } from './ui.js';
@@ -47,6 +49,11 @@ const dom = {
   btnCam: $('#btnCam'),
   btnChat: $('#btnChat'),
   btnReport: $('#btnReport'),
+  stageCover: $('#stageCover'),
+  coverNext: $('#coverNext'),
+  coverReport: $('#coverReport'),
+  coverShow: $('#coverShow'),
+  chatWarn: $('#chatWarn'),
   btnSkip: $('#btnSkip'),
   btnHangup: $('#btnHangup'),
   closeChat: $('#closeChat'),
@@ -65,6 +72,15 @@ let callTicker = 0;
 let searchTimer = 0;
 let unread = 0;
 let starting = false;
+
+/* safety */
+let guard = new VisualGuard();
+let sampler = null;
+let scanTimer = 0;
+let scanTicks = 0;
+let guardSuspended = false;
+let selfNudged = false;
+let warnTimer = 0;
 
 /* ── rendering the small stuff ─────────────────────────── */
 
@@ -126,6 +142,8 @@ function hideStage() {
   clearTimeout(searchTimer);
   dom.tabStart.classList.remove('is-busy');
   dom.tabStart.setAttribute('aria-label', 'Starta videochatt');
+  stopScan();
+  uncoverStage({ resume: false });
   remoteStream = null;
   swapped = false;
   renderVideos();
@@ -410,6 +428,160 @@ dom.enableCam.addEventListener('click', async () => {
   }
 });
 
+/* ── safety: what is on screen ─────────────────────────── */
+
+function startScan() {
+  stopScan();
+  if (!sampler) {
+    try {
+      sampler = createSampler();
+    } catch {
+      sampler = null;
+    }
+  }
+  // No 2D canvas (test mode / very old browser): nothing to scan, and the
+  // call must still work. The report button is still there.
+  if (!sampler) return;
+  scanTicks = 0;
+  scanTimer = setInterval(scanFrame, 700);
+}
+
+function stopScan() {
+  clearInterval(scanTimer);
+  scanTimer = 0;
+}
+
+function scanFrame() {
+  if (dom.stage.hidden || guardSuspended || !sampler) return;
+
+  const theirs = swapped ? dom.pipVideo : dom.remoteVideo;
+  const image = sampler(theirs);
+  if (image) {
+    guard.push(analyseFrame(image.data, image.width, image.height));
+    if (guard.alerted) {
+      coverStage();
+      return;
+    }
+  }
+
+  // A gentle nudge about your own camera, never a block.
+  scanTicks += 1;
+  if (scanTicks % 3 === 0 && !selfNudged && localStream && !media.cameraOff) {
+    const own = sampler(swapped ? dom.remoteVideo : dom.pipVideo);
+    if (own && analyseFrame(own.data, own.width, own.height).verdict === 'explicit') {
+      selfNudged = true;
+      toast('Kameran visar mycket hud. Nakenhet är inte tillåtet här.', 5200);
+    }
+  }
+}
+
+function coverStage() {
+  stopScan();
+  dom.stage.classList.add('is-covered');
+  dom.stageCover.hidden = false;
+}
+
+function uncoverStage({ resume = true } = {}) {
+  dom.stage.classList.remove('is-covered');
+  dom.stageCover.hidden = true;
+  if (resume && !dom.stage.hidden) startScan();
+}
+
+function resetGuard() {
+  stopScan();
+  guard = new VisualGuard();
+  guardSuspended = false;
+  selfNudged = false;
+  uncoverStage({ resume: false });
+}
+
+session.on('remote', (stream) => {
+  resetGuard();
+  if (stream) startScan();
+});
+
+dom.coverNext.addEventListener('click', () => {
+  resetGuard();
+  session.next();
+});
+
+dom.coverReport.addEventListener('click', openReport);
+
+dom.coverShow.addEventListener('click', () => {
+  guardSuspended = true;
+  guard.reset();
+  uncoverStage({ resume: false });
+  toast('Bilden visas igen. Rapportera om personen bryter mot reglerna.', 4000);
+});
+
+/* ── safety: what is written ───────────────────────────── */
+
+const capitalise = (word) => word.charAt(0).toUpperCase() + word.slice(1);
+
+function showChatWarning(text) {
+  dom.chatWarn.textContent = text;
+  dom.chatWarn.hidden = false;
+  dom.chatInput.focus();
+  clearTimeout(warnTimer);
+  warnTimer = setTimeout(() => {
+    dom.chatWarn.hidden = true;
+  }, 7000);
+}
+
+function addSystemBubble(text) {
+  const empty = dom.chatLog.querySelector('.empty');
+  if (empty) empty.remove();
+  dom.chatLog.append(el('div', { class: 'bubble guard', text }));
+  dom.chatLog.scrollTop = dom.chatLog.scrollHeight;
+}
+
+// The other person wrote something the filter stopped.
+session.on('chat-blocked', () => {
+  addSystemBubble('Ett meddelande blockerades av säkerhetsfiltret.');
+  if (dom.chatPanel.hidden) setUnread(unread + 1);
+});
+
+// The server stopped one of our own messages.
+session.on('moderated', (msg) => {
+  if (msg?.action === 'cooldown') {
+    openSheet('Du är pausad', (body, close) => {
+      body.append(el('p', {
+        text: 'Du har brutit mot reglerna flera gånger och är pausad i en minut. Sexuellt språk, hat och hot leder till avstängning.',
+      }));
+      body.append(el('button', {
+        class: 'btn green block',
+        type: 'button',
+        text: 'Jag förstår',
+        onclick: close,
+      }));
+    });
+    return;
+  }
+  showChatWarning('Meddelandet skickades inte. Servern stoppade det eftersom det bröt mot reglerna.');
+  toast('Meddelandet blockerades – tänk på reglerna.', 3600);
+});
+
+// The server refuses to match us because of an earlier strike.
+session.on('cooldown', (msg) => {
+  const seconds = Math.max(1, Number(msg?.seconds) || 60);
+  session.hangup();
+  openSheet('Vänta lite', (body, close) => {
+    body.append(el('p', {
+      text: `Du är pausad i ${seconds} sekunder eftersom du brutit mot reglerna.`,
+    }));
+    body.append(el('p', {
+      class: 'note',
+      text: 'Nakenhet, sexuellt språk, hat och hot är inte tillåtet på NäraTV.',
+    }));
+    body.append(el('button', {
+      class: 'btn green block',
+      type: 'button',
+      text: 'Okej',
+      onclick: close,
+    }));
+  });
+});
+
 /* ── chat ──────────────────────────────────────────────── */
 
 function addBubble(text, mine) {
@@ -450,11 +622,21 @@ dom.chatForm.addEventListener('submit', (event) => {
   event.preventDefault();
   const text = dom.chatInput.value;
   if (!text.trim()) return;
+
+  // Instant local check; the server checks again before anything is relayed.
+  const verdict = scanText(text);
+  if (verdict.flagged) {
+    showChatWarning(
+      `Meddelandet skickades inte. ${capitalise(categoryLabel(verdict.categories))} är inte tillåtet här.`,
+    );
+    return;
+  }
+
   if (session.sendChat(text)) dom.chatInput.value = '';
   dom.chatInput.focus();
 });
 
-dom.btnReport.addEventListener('click', () => {
+function openReport() {
   const reasons = [
     'Olämpligt innehåll',
     'Nakenhet eller sexuellt innehåll',
@@ -484,7 +666,9 @@ dom.btnReport.addEventListener('click', () => {
       onclick: close,
     }));
   });
-});
+}
+
+dom.btnReport.addEventListener('click', openReport);
 
 /* ── sheets ────────────────────────────────────────────── */
 
@@ -576,6 +760,10 @@ function openRules({ startAfter = false } = {}) {
     body.append(el('ul', {}, rules.map((rule) => el('li', { text: rule }))));
     body.append(el('p', {
       text: 'Bryter du mot reglerna kan du bli blockerad. Rapportera alltid om något känns fel – rapporten avslutar samtalet direkt.',
+    }));
+    body.append(el('p', {
+      class: 'note',
+      text: 'Chatten kontrolleras automatiskt: sexuellt språk, hat och hot stoppas innan de skickas. Bilden kontrolleras bara i din webbläsare – upptäcks mycket hud döljs bilden, och inga bildrutor skickas någonstans.',
     }));
     body.append(el('p', {
       class: 'note',

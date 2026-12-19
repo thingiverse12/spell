@@ -54,6 +54,66 @@ bild eller ljud.
 * hoppar du får den andra veta det och hamnar i kön igen
 * stänger du fliken får partnern `peer-left` och räknaren uppdateras
 
+## Säkerhet och moderering
+
+Två saker kontrolleras: vad som **skrivs** och vad som **syns i bild**.
+
+### Chatten
+
+`src/moderation.js` är en liten, beroendefri ordlista med normalisering, så
+att `f!tt@n`, `f i t t a n` och `fiiiiittan` träffar samma regel. Den delas av
+klienten och servern:
+
+* **Klienten** kontrollerar texten innan den skickas och visar en röd rad i
+  chatten: *"Meddelandet skickades inte. Sexuellt innehåll är inte tillåtet här."*
+  Ingenting skickas och ingen bubbla skapas.
+* **Servern** (`server/hall.mjs`) kontrollerar igen och är den som bestämmer.
+  Ett meddelande som bryter mot reglerna skickas **aldrig vidare** – partnern
+  får bara `chat-blocked` och ser en rad om att ett meddelande stoppades.
+* Tre överträdelser i rad ger **60 sekunders paus**: samtalet avslutas, och
+  `find` nekas med `cooldown` tills pausen gått ut. Ingen kan fastna i kön.
+
+Kategorier: sexuellt innehåll (vikt 2), begäran om nakenhet (2), hat (3) och
+hot (3). Vikt ≥ 2 betyder stopp.
+
+### Bilden
+
+Nakenhet går inte att skicka till en server utan att skicka bilder, så
+kontrollen sker **lokalt i webbläsaren** (`src/visual-guard.js`):
+
+* var 700:e ms kopieras den inkommande videon till en 64×48-canvas,
+* hudfärgade pixlar i mitten av bilden räknas (YCbCr-filter),
+* små mörka områden inuti huden (ögon, mun) räknas som ansikte och släpper
+  igenom – annars skulle alla närbilder på ansikten döljas,
+* fyra dåliga rutor i rad (knappt 3 sekunder) krävs innan bilden döljs, så
+  att en kort rörelse eller en hand i bild inte räcker.
+
+Då blurras videon och en ruta visas: *"Bilden är dold"* med knapparna
+**Nästa person**, **Rapportera personen** och **Visa bilden ändå**. Inga
+bildrutor lämnar någonsin telefonen, och samtalet fortsätter fungera – det är
+bara bilden som döljs. Din egen kamera kontrolleras också, men bara med en
+vänlig påminnelse.
+
+**Ärligt om träffsäkerheten:** hudfärg + storlek är en heuristik, inte en
+klassificerare. Den kan missa nakenhet (till exempel i mörka rum eller vid
+konstigt ljus) och den kan ibland dölja en axel eller en hudfärgad tröja.
+Därför blurras bilden i stället för att någon anklagas, därför finns
+**Rapportera** kvar, och därför skrivs det ut i reglerna. Vill du ha en
+riktig bildklassificering måste bildrutor skickas till en extern
+modererings-API – det kostar pengar och bryter mot löftet att bilden stannar
+hos användaren.
+
+### Testerna
+
+```bash
+npm test    # hall → ws → session → moderation → visual-guard → funktion → boot
+```
+
+`tests/moderation.mjs` testar bland annat att vanliga meningar som
+"vi ses om sex minuter" och "I am eating a cucumber" **inte** fastnar, och
+`tests/visual-guard.mjs` ritar syntetiska rutor: en bar överkropp ska flaggas,
+ett ansikte i närbild ska släppas igenom.
+
 ## Publicera på Vercel
 
 Sajten ligger färdig för Vercel: statiska filer i roten plus **en enda
@@ -92,6 +152,8 @@ src/signaling.js      WebSocket-klient med återuppkoppling
 src/media.js          kamera/mikrofon, svenska felmeddelanden, testläge
 src/countries.js      länder, kön och filter
 src/store.js          sparade val i localStorage
+src/moderation.js     chattfiltret (delas av klient och server)
+src/visual-guard.js   nakenhetskontroll på enheten + blurr + skydd
 src/ui.js             DOM-hjälpare, bottenark, toast
 server.mjs            statisk server + /ws (lokal drift)
 api/ws.js             samma gateway som Vercel-funktion
@@ -99,7 +161,7 @@ server/gateway.mjs    kopplar ihop http-servern med kön och protokollet
 server/ws.mjs         WebSocket-protokollet för hand (inga beroenden)
 server/hall.mjs       matchning
 vercel.json           statisk output + rewrite för /ws
-tests/                hall, ws (riktig server), session, funktion, boot (jsdom)
+tests/                hall, ws, session, moderation, visual-guard, funktion, boot
 ```
 
 ## Bra att veta
@@ -113,4 +175,8 @@ tests/                hall, ws (riktig server), session, funktion, boot (jsdom)
   upp. Vill du kunna nå alla behöver du lägga till en TURN-server i
   `DEFAULT_ICE` i `src/peer.js`.
 * Ingen databas och inga konton: inget sparas på servern, chatten finns bara
-  i minnet under samtalet.
+  i minnet under samtalet. En paus (60 s) räknas per anslutning – laddar du om
+  sidan börjar du på noll igen.
+* Modereringen är ordlistebaserad och kan kringgås av någon som verkligen vill.
+  Den stoppar det uppenbara, och **Rapportera** är det som faktiskt tar bort
+  en person ur samtalet.

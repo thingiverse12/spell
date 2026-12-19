@@ -92,7 +92,7 @@ function build(overrides = {}) {
     ...overrides,
   });
   const events = [];
-  for (const type of ['state', 'local', 'remote', 'peer', 'chat', 'error', 'notice', 'pcstate']) {
+  for (const type of ['state', 'local', 'remote', 'peer', 'chat', 'error', 'notice', 'pcstate', 'moderated', 'chat-blocked', 'cooldown']) {
     session.on(type, (payload) => events.push({ type, payload }));
   }
   return { session, signal, media, peers: made, events };
@@ -271,6 +271,22 @@ await test('a failed connection reports and skips', async () => {
   assert.ok(events.some((e) => e.type === 'notice'));
   assert.equal(signal.last().t, 'next');
   assert.equal(session.state, 'searching');
+});
+
+await test('moderation messages are passed on to the UI', async () => {
+  const { session, signal, events } = build();
+  await session.start();
+  signal.emit('matched', { role: 'caller', peer: { country: 'SE', gender: 'tjej' } });
+  await Promise.resolve();
+
+  signal.emit('chat-blocked');
+  signal.emit('moderated', { action: 'blocked', strikes: 1, categories: ['sexual'] });
+  signal.emit('cooldown', { seconds: 60 });
+
+  const types = events.map((e) => e.type);
+  assert.ok(types.includes('chat-blocked'));
+  assert.equal(events.find((e) => e.type === 'moderated').payload.action, 'blocked');
+  assert.equal(events.find((e) => e.type === 'cooldown').payload.seconds, 60);
 });
 
 console.log('\nsession ok');

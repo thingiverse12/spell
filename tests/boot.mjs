@@ -258,6 +258,41 @@ assert.equal(sockets[0].sentOf('chat').at(-1).text, 'tja!');
 assert.match(text('#chatLog'), /tja!/);
 ok('chat works in both directions');
 
+// ── moderation ────────────────────────────────────────────
+input.value = 'skicka nudes';
+$('#chatForm').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+await settle();
+assert.equal($('#chatWarn').hidden, false, 'the warning is shown');
+assert.match(text('#chatWarn'), /skickades inte/i);
+assert.equal(sockets[0].sentOf('chat').length, 1, 'nothing dirty is sent');
+assert.doesNotMatch(text('#chatLog'), /nudes/);
+assert.equal(input.value, 'skicka nudes', 'the text is kept so it can be edited');
+ok('sexual chat is stopped before it leaves the phone');
+
+input.value = 'hej igen';
+$('#chatForm').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+await settle();
+assert.equal(sockets[0].sentOf('chat').at(-1).text, 'hej igen');
+
+sockets[0].serverSend({ t: 'chat-blocked' });
+await settle();
+assert.match(text('#chatLog'), /blockerades av säkerhetsfiltret/);
+ok('a blocked message from the other person is announced, not shown');
+
+sockets[0].serverSend({ t: 'moderated', action: 'blocked', strikes: 1, categories: ['sexual'] });
+await settle();
+assert.match(text('#chatWarn'), /servern stoppade/i);
+ok('the server verdict reaches the sender');
+
+// ── screen guard ──────────────────────────────────────────
+// jsdom has no 2D canvas, so the scanner bows out instead of breaking the call.
+assert.equal($('#stageCover').hidden, true);
+const cover = $('#stageCover');
+cover.hidden = false;
+$('#app').querySelector('#stage').classList.add('is-covered');
+assert.equal($('#stageCover').hidden, false);
+ok('the cover overlay exists and can be shown');
+
 // ── mute ──────────────────────────────────────────────────
 const mute = click('#btnMute');
 assert.equal(mute.getAttribute('aria-pressed'), 'true');

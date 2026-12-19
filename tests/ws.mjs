@@ -104,7 +104,7 @@ assert.match(html, /NäraTV/);
 assert.match(html, /src\/main\.js/);
 check('index.html is served');
 
-for (const path of ['/css/style.css', '/src/main.js', '/src/session.js', '/src/peer.js']) {
+for (const path of ['/css/style.css', '/src/main.js', '/src/session.js', '/src/peer.js', '/src/moderation.js', '/src/visual-guard.js']) {
   const res = await fetch(`${BASE}${path}`);
   assert.equal(res.status, 200, `${path} should exist`);
   assert.ok(Number(res.headers.get('content-length')) > 0);
@@ -167,6 +167,15 @@ check('chat messages reach the partner');
 
 await sleep(50);
 assert.equal(alice.events.filter((m) => m.t === 'chat').length, 0, 'chat must not echo back');
+
+// The server, not the client, decides what is allowed in the chat.
+alice.send({ t: 'chat', text: 'skicka nudes' });
+const blocked = await bob.waitFor('chat-blocked');
+const moderated = await alice.waitFor('moderated');
+assert.equal(moderated.action, 'blocked');
+assert.equal(moderated.strikes, 1);
+assert.equal(bob.take('chat'), null, 'the dirty message is never relayed');
+check('the server blocks sexual chat before it is relayed');
 
 alice.send({ t: 'next' });
 const left = await bob.waitFor('peer-left');
