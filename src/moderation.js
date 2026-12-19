@@ -61,7 +61,7 @@ const RULES = [
     category: 'sexual',
     weight: 2,
     terms: [
-      'fitta', 'fittan', 'fittor', 'fittig', 'kuk', 'kuken', 'kukar', 'kukar',
+      'fitta', 'fittan', 'fittor', 'fittig', 'kuk', 'kuken', 'kukar',
       'kukjävel', 'kukhuvud', 'snopp', 'snoppen', 'snippa', 'penis', 'penisen',
       'vagina', 'sperma', 'runka', 'runka av', 'onani', 'onera', 'porr',
       'porrfilm', 'pornografi', 'nakenbild', 'naken', 'naket', 'kåt', 'kåta',
@@ -161,7 +161,6 @@ const PREPARED = RULES.map((rule) => ({
       fuzzyFull: short ? new RegExp(`^${gapBetween(plain)}$`) : null,
       // Anywhere in a word: "f1iitt4" inside a longer word.
       gap: canGap ? new RegExp(gapBetween(plain)) : null,
-      whole: canGap ? new RegExp(`^${gapBetween(plain)}$`) : null,
     };
   }),
 }));
