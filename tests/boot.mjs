@@ -1,239 +1,295 @@
-// Boot test: loads the real src/main.js against a stub DOM, clicks the title
-// screen button and drives a few frames. Catches the class of bug that once
-// left the canvas black — a module that throws before the first paint.
+// Boot test: parse the real index.html in jsdom, load the real modules,
+// start a call, get matched, chat, skip and hang up.
+//
+// This is the test that catches a white screen: if the app cannot boot or
+// the start button does nothing, this fails.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { JSDOM } from 'jsdom';
 
-const noop = () => {};
-const gradient = { addColorStop: noop };
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const dom = new JSDOM(html, { url: 'http://localhost:4173/', pretendToBeVisual: true });
+const { window } = dom;
 
-function makeCtx(canvas) {
-  const state = { canvas, globalAlpha: 1, font: '', fillStyle: '', strokeStyle: '', lineWidth: 1 };
-  return new Proxy(state, {
-    get(target, prop) {
-      if (prop in target) return target[prop];
-      if (prop === 'createRadialGradient' || prop === 'createLinearGradient') return () => gradient;
-      if (prop === 'measureText') return () => ({ width: 10 });
-      return noop;
+const define = (name, value) =>
+  Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+
+define('window', window);
+define('document', window.document);
+define('navigator', window.navigator);
+define('localStorage', window.localStorage);
+define('location', window.location);
+define('HTMLElement', window.HTMLElement);
+define('HTMLInputElement', window.HTMLInputElement);
+define('requestAnimationFrame', (cb) => setTimeout(() => cb(Date.now()), 16));
+define('cancelAnimationFrame', (id) => clearTimeout(id));
+
+// jsdom has no media playback or camera.
+window.HTMLMediaElement.prototype.play = function play() {
+  return Promise.resolve();
+};
+window.HTMLMediaElement.prototype.pause = function pause() {};
+
+const tracks = {
+  getTracks: () => [],
+  getAudioTracks: () => [],
+  getVideoTracks: () => [],
+};
+const fakeStream = { id: 'fake-stream', ...tracks };
+
+Object.defineProperty(window.navigator, 'mediaDevices', {
+  configurable: true,
+  value: {
+    async getUserMedia() {
+      return fakeStream;
     },
-    set(target, prop, value) {
-      target[prop] = value;
-      return true;
+    async enumerateDevices() {
+      return [];
     },
-  });
-}
-
-function makeCanvas(w = 1280, h = 720) {
-  const canvas = {
-    width: w,
-    height: h,
-    style: {},
-    getBoundingClientRect: () => ({ width: w, height: h, left: 0, top: 0 }),
-    setPointerCapture: noop,
-  };
-  const ctx = makeCtx(canvas);
-  canvas.getContext = () => ctx;
-  return canvas;
-}
-
-class ClassList {
-  constructor() {
-    this.set = new Set();
-  }
-  add(...names) {
-    for (const n of names) this.set.add(n);
-  }
-  remove(...names) {
-    for (const n of names) this.set.delete(n);
-  }
-  contains(n) {
-    return this.set.has(n);
-  }
-  toggle(n, force) {
-    const want = force === undefined ? !this.set.has(n) : force;
-    if (want) this.set.add(n);
-    else this.set.delete(n);
-    return want;
-  }
-}
-
-class El {
-  constructor(tag = 'div', id = '') {
-    this.tagName = tag.toUpperCase();
-    this.id = id;
-    this.textContent = '';
-    this.innerHTML = '';
-    this.children = [];
-    this.classList = new ClassList();
-    this.style = {};
-    this.dataset = {};
-    this.listeners = new Map();
-    this.disabled = false;
-    this.offsetWidth = 100;
-    this.className = '';
-  }
-  appendChild(child) {
-    this.children.push(child);
-    return child;
-  }
-  addEventListener(type, fn) {
-    if (!this.listeners.has(type)) this.listeners.set(type, []);
-    this.listeners.get(type).push(fn);
-  }
-  emit(type, event = {}) {
-    for (const fn of this.listeners.get(type) || []) fn({ preventDefault: noop, ...event });
-  }
-  querySelectorAll(sel) {
-    if (sel === '.item' && this.id === 'items') return this._items || (this._items = [makeItem('torch'), makeItem('bow'), makeItem('bombs')]);
-    return [];
-  }
-  setPointerCapture() {}
-}
-
-function makeItem(id) {
-  const el = new El('button');
-  el.dataset = { item: id };
-  return el;
-}
-
-const registry = new Map();
-function el(id) {
-  if (!registry.has(id)) registry.set(id, new El('div', id));
-  return registry.get(id);
-}
-
-// Pre-create the containers the UI queries.
-const gameCanvas = makeCanvas(1280, 720);
-gameCanvas.id = 'game';
-registry.set('game', gameCanvas);
-el('hearts');
-el('oilPips');
-el('items');
-// index.html ships with the title screen open; mirror that in the stub.
-el('screen-title').classList.add('is-open');
-
-const windowListeners = new Map();
-const rafQueue = [];
-let now = 0;
-
-globalThis.document = {
-  getElementById: (id) => el(id),
-  createElement: (tag) => (tag === 'canvas' ? makeCanvas(64, 64) : new El(tag)),
-  querySelectorAll: () => [],
-};
-globalThis.window = {
-  devicePixelRatio: 1,
-  addEventListener: (type, fn) => {
-    if (!windowListeners.has(type)) windowListeners.set(type, []);
-    windowListeners.get(type).push(fn);
   },
-};
-globalThis.matchMedia = () => ({ matches: false, addEventListener: noop });
-globalThis.performance = { now: () => now };
-globalThis.requestAnimationFrame = (fn) => {
-  rafQueue.push(fn);
-  return rafQueue.length;
-};
-globalThis.localStorage = {
-  store: new Map(),
-  getItem(k) {
-    return this.store.has(k) ? this.store.get(k) : null;
-  },
-  setItem(k, v) {
-    this.store.set(k, String(v));
-  },
-};
-globalThis.AudioContext = class {
-  constructor() {
-    this.state = 'running';
-    this.currentTime = 0;
-    this.sampleRate = 44100;
-    this.destination = {};
-  }
-  createGain() {
-    return { gain: { value: 0, setValueAtTime: noop, exponentialRampToValueAtTime: noop }, connect: (n) => n };
-  }
-  createOscillator() {
-    return {
-      type: 'sine',
-      frequency: { setValueAtTime: noop, exponentialRampToValueAtTime: noop },
-      connect: (n) => n,
-      start: noop,
-      stop: noop,
-    };
-  }
-  createBuffer() {
-    return { getChannelData: () => new Float32Array(64) };
-  }
-  createBufferSource() {
-    return { buffer: null, connect: (n) => n, start: noop, stop: noop };
-  }
-  createBiquadFilter() {
-    return { type: 'bandpass', frequency: { value: 0 }, Q: { value: 0 }, connect: (n) => n };
-  }
-  resume() {
-    return Promise.resolve();
-  }
-};
-
-function frames(n) {
-  for (let i = 0; i < n; i++) {
-    now += 1000 / 60;
-    const fn = rafQueue.shift();
-    if (!fn) break;
-    fn(now);
-  }
-}
-
-function key(code, type = 'keydown') {
-  const handlers = windowListeners.get(type) || [];
-  for (const fn of handlers) fn({ code, repeat: false, preventDefault: noop });
-}
-
-await import('../src/main.js');
-
-assert.ok(rafQueue.length > 0, 'main.js started the render loop');
-assert.ok(el('screen-title').classList.contains('is-open'), 'the title screen is visible on boot');
-
-frames(6);
-assert.ok(window.__booted, 'the game reports a successful boot');
-
-// Click "Börja vandra".
-el('startBtn').emit('click');
-frames(4);
-
-assert.ok(el('hud').classList.contains('is-live'), 'the HUD becomes live after starting');
-assert.equal(el('hearts').children.length, 3, 'three hearts are built');
-assert.ok(el('objText').textContent.length > 0, 'the objective line is filled in');
-
-const game = window.__laga.game;
-assert.equal(game.mode, 'play', 'the game is playable');
-const x0 = game.player.x;
-
-key('KeyD');
-frames(45);
-key('KeyD', 'keyup');
-frames(4);
-assert.ok(game.player.x > x0 + 60, `holding D walks the player (${x0} -> ${game.player.x})`);
-
-// The canvas is actually sized for the viewport.
-const canvas = document.getElementById('game');
-assert.ok(canvas.width > 0 && canvas.height > 0, 'the canvas is sized');
-assert.ok(game.enemies.length > 0, 'enemies exist in the world');
-
-// Open the map and close it again.
-key('KeyM');
-key('KeyM', 'keyup');
-frames(2);
-assert.ok(game.mapOpen, 'M opens the map');
-key('KeyM');
-key('KeyM', 'keyup');
-frames(2);
-assert.ok(!game.mapOpen, 'M closes the map');
-
-console.log('boot ok', {
-  mode: game.mode,
-  hearts: el('hearts').children.length,
-  x: Math.round(game.player.x),
-  zone: game.zone.name,
 });
+
+define('fetch', async () => ({ ok: true, json: async () => ({ online: 7 }) }));
+
+// ── fake WebSocket ────────────────────────────────────────
+const sockets = [];
+class FakeSocket {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSING = 2;
+  static CLOSED = 3;
+
+  constructor(url) {
+    this.url = url;
+    this.readyState = FakeSocket.CONNECTING;
+    this.listeners = new Map();
+    this.sent = [];
+    sockets.push(this);
+    setTimeout(() => {
+      this.readyState = FakeSocket.OPEN;
+      this.fire('open', {});
+    }, 0);
+  }
+
+  addEventListener(type, fn) {
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+    this.listeners.get(type).add(fn);
+  }
+
+  fire(type, event) {
+    for (const fn of this.listeners.get(type) || []) fn(event);
+  }
+
+  send(raw) {
+    this.sent.push(JSON.parse(raw));
+  }
+
+  close() {
+    this.readyState = FakeSocket.CLOSED;
+    this.fire('close', {});
+  }
+
+  serverSend(message) {
+    this.fire('message', { data: JSON.stringify(message) });
+  }
+
+  sentOf(type) {
+    return this.sent.filter((m) => m.t === type);
+  }
+}
+define('WebSocket', FakeSocket);
+
+// ── fake WebRTC ───────────────────────────────────────────
+const peers = [];
+class FakePeerConnection {
+  constructor() {
+    this.listeners = new Map();
+    this.connectionState = 'new';
+    this.signalingState = 'stable';
+    peers.push(this);
+  }
+
+  addEventListener(type, fn) {
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+    this.listeners.get(type).add(fn);
+  }
+
+  addTrack() {}
+
+  async createOffer() {
+    this.signalingState = 'have-local-offer';
+    return { type: 'offer', sdp: 'fake-offer' };
+  }
+
+  async createAnswer() {
+    return { type: 'answer', sdp: 'fake-answer' };
+  }
+
+  async setLocalDescription(description) {
+    this.localDescription = description;
+  }
+
+  async setRemoteDescription() {}
+
+  async addIceCandidate() {}
+
+  close() {
+    this.connectionState = 'closed';
+  }
+
+  become(state) {
+    this.connectionState = state;
+    for (const fn of this.listeners.get('connectionstatechange') || []) fn({});
+  }
+}
+define('RTCPeerConnection', FakePeerConnection);
+
+// ── helpers ───────────────────────────────────────────────
+const $ = (selector) => window.document.querySelector(selector);
+const click = (selector) => {
+  const node = $(selector);
+  assert.ok(node, `missing element ${selector}`);
+  node.click();
+  return node;
+};
+const text = (selector) => $(selector).textContent.replace(/\s+/g, ' ').trim();
+
+async function settle(ms = 30) {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function until(check, message, timeout = 2000) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    try {
+      if (check()) return;
+    } catch {
+      /* keep waiting */
+    }
+    if (Date.now() > deadline) throw new Error(`timed out: ${message}`);
+    await settle(10);
+  }
+}
+
+const results = [];
+const ok = (name) => {
+  results.push(name);
+  console.log(`ok  ${name}`);
+};
+
+// ── boot the real app ─────────────────────────────────────
+await import('../src/main.js');
+await settle();
+
+assert.equal(window.__booted, true, 'window.__booted should be set');
+ok('the app boots');
+
+assert.equal($('#stage').hidden, true, 'the call stage is hidden on the landing page');
+assert.equal($('#sheet').hidden, true);
+await until(() => text('#onlineCount') === '7', 'online counter updates');
+ok('the landing page renders with a live counter');
+
+assert.match(text('#countryFlag'), /🇸🇪/);
+assert.equal($('#tabbar').children.length, 5);
+ok('filters, logo and tab bar are in place');
+
+// ── start a call ──────────────────────────────────────────
+click('#tabStart');
+await settle();
+assert.equal($('#sheet').hidden, false, 'first start asks you to accept the rules');
+assert.equal(text('#sheetTitle'), 'Regler');
+ok('starting the first time shows the rules');
+
+const accept = [...window.document.querySelectorAll('#sheetBody .btn')]
+  .find((button) => button.textContent.includes('godkänn'));
+assert.ok(accept, 'there should be an accept button');
+accept.click();
+
+await until(() => $('#stage').hidden === false, 'the stage opens');
+await until(() => sockets.length === 1, 'a websocket is opened');
+await until(() => sockets[0].sentOf('find').length === 1, 'find is sent');
+
+assert.equal(text('#waitTitle'), 'Söker efter någon att prata med…');
+assert.equal($('#waiting').hidden, false);
+assert.deepEqual(sockets[0].sentOf('find')[0], {
+  t: 'find',
+  country: 'SE',
+  gender: 'annat',
+  want: 'alla',
+});
+ok('pressing the TV tab opens the camera and searches');
+
+// ── a match arrives ───────────────────────────────────────
+sockets[0].serverSend({ t: 'matched', role: 'callee', peer: { id: 'b1', country: 'NO', gender: 'tjej' } });
+await until(() => peers.length === 1, 'a peer connection is created');
+await settle();
+assert.equal($('#peerChip').hidden, false);
+assert.match(text('#peerChip'), /🇳🇴/);
+ok('a match shows who you are talking to');
+
+peers[0].become('connected');
+await settle();
+assert.equal($('#waiting').hidden, true);
+assert.equal($('#stageActions').hidden, false);
+assert.equal($('#callTimer').hidden, false);
+assert.equal($('#callTimer').textContent, '00:00');
+ok('a connected call reveals the controls');
+
+// ── chat ──────────────────────────────────────────────────
+sockets[0].serverSend({ t: 'chat', text: 'hej!', ts: Date.now() });
+await settle();
+assert.equal($('#chatBadge').hidden, false);
+assert.equal($('#chatBadge').textContent, '1');
+
+click('#btnChat');
+await settle();
+assert.equal($('#chatPanel').hidden, false);
+assert.match(text('#chatLog'), /hej!/);
+assert.equal($('#chatBadge').hidden, true, 'opening the chat clears the badge');
+
+const input = $('#chatInput');
+input.value = 'tja!';
+$('#chatForm').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+await settle();
+assert.equal(sockets[0].sentOf('chat').at(-1).text, 'tja!');
+assert.match(text('#chatLog'), /tja!/);
+ok('chat works in both directions');
+
+// ── mute ──────────────────────────────────────────────────
+const mute = click('#btnMute');
+assert.equal(mute.getAttribute('aria-pressed'), 'true');
+click('#btnMute');
+assert.equal(mute.getAttribute('aria-pressed'), 'false');
+ok('the microphone button toggles');
+
+// ── skip ──────────────────────────────────────────────────
+click('#btnSkip');
+await settle();
+assert.equal(sockets[0].sentOf('next').length, 1);
+assert.equal($('#waiting').hidden, false);
+assert.equal(text('#waitTitle'), 'Söker efter någon att prata med…');
+ok('the next button re-queues you');
+
+// ── second match, then hang up ────────────────────────────
+sockets[0].serverSend({ t: 'matched', role: 'callee', peer: { id: 'b2', country: 'SE', gender: 'kille' } });
+await until(() => peers.length >= 1, 'a second peer connection');
+await settle();
+peers.at(-1).become('connected');
+await settle();
+assert.equal($('#stageActions').hidden, false);
+
+click('#btnHangup');
+await settle();
+assert.equal($('#stage').hidden, true, 'hanging up returns to the landing page');
+assert.equal(sockets[0].sentOf('stop').length >= 1, true);
+ok('hanging up goes back home');
+
+// ── errors do not leave a dead screen ─────────────────────
+sockets[0].serverSend({ t: 'peer-left', reason: 'disconnected' });
+await settle();
+assert.equal($('#stage').hidden, true, 'a stray peer-left must not open the stage');
+
+window.close();
+console.log(`\n${results.length} checks passed — boot ok`);
+process.exit(0);

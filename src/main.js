@@ -1,501 +1,831 @@
-// Boot + DOM UI for DEN SISTA LÅGAN.
+// NäraTV — UI wiring. Everything the visitor can press lives here.
 
-import { Game } from './game.js';
-import { Input } from './input.js';
-import { Sound } from './audio.js';
-import { draw } from './render.js';
+import { Signaling } from './signaling.js';
+import { Media, inFrame } from './media.js';
+import { Session } from './session.js';
+import { COUNTRIES, GENDERS, WANTS, findCountry, findGender } from './countries.js';
+import { loadPrefs, savePrefs, clearPrefs } from './store.js';
+import {
+  $, el, formatCount, toast, openSheet, closeSheet, bindSheetDismiss,
+} from './ui.js';
 
-const $ = (id) => document.getElementById(id);
-
-const canvas = $('game');
-const input = new Input(canvas);
-const sound = new Sound();
-
-/* All mutable UI state lives above `new Game`, so nothing can touch a
-   half-initialised module while the engine is still being constructed. */
-let lastHp = 3;
-let lastMaxHp = 3;
-let toastTimer = 0;
-let zoneTimer = 0;
-let hudLive = false;
-let running = false;
-let wasDialogue = false;
-let lastShopSig = '';
-let displayedLine = '';
-let saveFlash = 0;
-
-const ui = {
-  hud: $('hud'),
-  hearts: $('hearts'),
-  oilPips: $('oilPips'),
-  glodNum: $('glodNum'),
-  objText: $('objText'),
-  items: $('items'),
-  nArrows: $('nArrows'),
-  nBombs: $('nBombs'),
-  zone: $('zone'),
-  zoneName: $('zoneName'),
-  zoneSub: $('zoneSub'),
-  prompt: $('prompt'),
-  toast: $('toast'),
-  dialogue: $('dialogue'),
-  dialogueName: $('dialogueName'),
-  dialogueText: $('dialogueText'),
-  shop: $('shop'),
-  shopList: $('shopList'),
-  shopGlod: $('shopGlod'),
-  screenTitle: $('screen-title'),
-  screenPause: $('screen-pause'),
-  screenDead: $('screen-dead'),
-  screenEnd: $('screen-end'),
-  continueBtn: $('continueBtn'),
-  muteBtn: $('muteBtn'),
-  endStats: $('endStats'),
-  endTitle: $('endTitle'),
-  endText: $('endText'),
+const dom = {
+  stage: $('#stage'),
+  waiting: $('#waiting'),
+  waitTitle: $('#waitTitle'),
+  waitSub: $('#waitSub'),
+  cancelSearch: $('#cancelSearch'),
+  copyLink: $('#copyLink'),
+  actions: $('#stageActions'),
+  peerChip: $('#peerChip'),
+  peerFlag: $('#peerFlag'),
+  peerName: $('#peerName'),
+  callTimer: $('#callTimer'),
+  remoteVideo: $('#remoteVideo'),
+  selfVideo: $('#selfVideo'),
+  pip: $('#pip'),
+  pipVideo: $('#pipVideo'),
+  pipOff: $('#pipOff'),
+  pipSwap: $('#pipSwap'),
+  preview: $('#preview'),
+  previewEmpty: $('#previewEmpty'),
+  enableCam: $('#enableCam'),
+  onlineCount: $('#onlineCount'),
+  genderEmoji: $('#genderEmoji'),
+  countryFlag: $('#countryFlag'),
+  pickGender: $('#pickGender'),
+  pickCountry: $('#pickCountry'),
+  tabStart: $('#tabStart'),
+  chatPanel: $('#chatPanel'),
+  chatLog: $('#chatLog'),
+  chatForm: $('#chatForm'),
+  chatInput: $('#chatInput'),
+  chatBadge: $('#chatBadge'),
+  tabChatBadge: $('#tabChatBadge'),
+  btnMute: $('#btnMute'),
+  btnCam: $('#btnCam'),
+  btnChat: $('#btnChat'),
+  btnReport: $('#btnReport'),
+  btnSkip: $('#btnSkip'),
+  btnHangup: $('#btnHangup'),
+  closeChat: $('#closeChat'),
 };
 
-const game = new Game(canvas, input, {
-  onSave: () => {
-    saveFlash = 1;
-  },
-  onHurt: (dmg) => {
-    sound.hurt();
-    pulseHearts();
-  },
-  onDeath: () => {
-    sound.die();
-    showScreen('dead');
-  },
-  onRevive: () => {
-    hideScreens();
-  },
-  onVictory: () => {
-    sound.win();
-    showEnd();
-  },
-  onDialogue: (name, line) => {
-    ui.dialogue.classList.add('is-on');
-    ui.dialogueName.textContent = name;
-    displayedLine = line;
-  },
-  onDialogueEnd: () => {
-    ui.dialogue.classList.remove('is-on');
-  },
-  onShop: (shop) => {
-    ui.shop.classList.toggle('is-on', !!shop);
-    renderShop(shop);
-  },
-  onShopTick: (shop) => renderShop(shop),
-  onToast: (text) => {
-    ui.toast.textContent = text;
-    ui.toast.classList.add('is-on');
-    toastTimer = 3.2;
-  },
-  onScene: (scene, zone) => {
-    ui.zoneName.textContent = zone.name;
-    ui.zoneSub.textContent = zone.sub || '';
-    ui.zone.classList.add('show');
-    zoneTimer = 2.6;
-  },
-  onZone: (zone) => {
-    ui.zoneName.textContent = zone.name;
-    ui.zoneSub.textContent = zone.sub || '';
-    ui.zone.classList.add('show');
-    zoneTimer = 2.6;
-  },
-  onPerfectParry: () => sound.perfectParry(),
-  onBlock: () => sound.block(),
-  onHit: (counter) => (counter ? sound.perfectParry() : sound.hit()),
-  onSwing: () => sound.sword(),
-  onParry: () => sound.parry(),
-  onBrazier: () => sound.ignite(),
-  onPlaceLantern: () => sound.placeLantern(),
-  onBow: () => sound.bow(),
-  onBomb: () => sound.bomb(),
-  onCrack: () => sound.gate(),
-  onGate: () => sound.gate(),
-  onChest: () => sound.pickup(),
-  onPickup: () => sound.pickup(),
-  onBuy: () => sound.buy(),
-  onDenied: () => sound.click(),
-  onTalk: () => sound.talk(),
-  onStep: () => sound.step(),
-  onKill: () => sound.hit(),
-  onUpgrade: () => sound.buy(),
-  onHeart: () => sound.pickup(),
-  onCold: () => sound.hurt(),
-  onRest: () => {
-    sound.pickup();
-    pulseHearts();
-  },
-  onBossStart: () => {
-    sound.bossRoar();
-    ui.toast.textContent = 'Något gammalt rör på sig.';
-    ui.toast.classList.add('is-on');
-    toastTimer = 3.4;
-  },
-  onBossPhase: () => {
-    sound.bossRoar();
-  },
-  onPause: (on) => showScreen(on ? 'pause' : null),
+const prefs = loadPrefs();
+const media = new Media();
+const signal = new Signaling();
+const session = new Session({ signal, media, getPrefs: () => prefs });
+
+let localStream = null;
+let remoteStream = null;
+let swapped = false;
+let callStarted = 0;
+let callTicker = 0;
+let searchTimer = 0;
+let unread = 0;
+let starting = false;
+
+/* ── rendering the small stuff ─────────────────────────── */
+
+function renderPrefs() {
+  const country = findCountry(prefs.country);
+  dom.countryFlag.textContent = country.flag;
+  dom.genderEmoji.textContent = findGender(prefs.gender).emoji;
+}
+
+function updateOnline(count) {
+  dom.onlineCount.textContent = formatCount(count);
+}
+
+function renderVideos() {
+  const searching = !remoteStream;
+  const bigIsSelf = searching || swapped;
+
+  dom.remoteVideo.srcObject = bigIsSelf ? localStream : remoteStream;
+  dom.remoteVideo.classList.toggle('is-self', bigIsSelf);
+  dom.remoteVideo.muted = bigIsSelf;
+
+  dom.pipVideo.srcObject = swapped ? remoteStream : localStream;
+  dom.pipVideo.muted = !swapped;
+  dom.pip.hidden = searching;
+  dom.pipSwap.hidden = searching || !localStream;
+
+  dom.preview.classList.toggle('live', Boolean(localStream));
+  dom.selfVideo.srcObject = localStream;
+  dom.pipOff.hidden = !media.cameraOff;
+
+  for (const video of [dom.remoteVideo, dom.selfVideo, dom.pipVideo]) {
+    const playing = video.play?.();
+    if (playing?.catch) playing.catch(() => {});
+  }
+}
+
+function setWaiting(title, sub, { spinner = true } = {}) {
+  dom.waitTitle.textContent = title;
+  dom.waitSub.textContent = sub;
+  dom.waiting.querySelector('.pulse').style.display = spinner ? '' : 'none';
+  dom.waiting.hidden = false;
+}
+
+function showStage() {
+  if (!dom.stage.hidden) return;
+  dom.stage.hidden = false;
+  dom.chatPanel.hidden = true;
+  resetTimer();
+}
+
+function hideStage() {
+  dom.stage.hidden = true;
+  dom.chatPanel.hidden = true;
+  dom.actions.hidden = true;
+  dom.peerChip.hidden = true;
+  dom.callTimer.hidden = true;
+  dom.waiting.hidden = false;
+  clearInterval(callTicker);
+  clearTimeout(searchTimer);
+  dom.tabStart.classList.remove('is-busy');
+  dom.tabStart.setAttribute('aria-label', 'Starta videochatt');
+  remoteStream = null;
+  swapped = false;
+  renderVideos();
+  setUnread(0);
+}
+
+function startTimer() {
+  callStarted = Date.now();
+  dom.callTimer.hidden = false;
+  const paint = () => {
+    const seconds = Math.floor((Date.now() - callStarted) / 1000);
+    const mm = String(Math.floor(seconds / 60)).padStart(2, '0');
+    const ss = String(seconds % 60).padStart(2, '0');
+    dom.callTimer.textContent = `${mm}:${ss}`;
+  };
+  paint();
+  clearInterval(callTicker);
+  callTicker = setInterval(paint, 1000);
+}
+
+function resetTimer() {
+  clearInterval(callTicker);
+  dom.callTimer.hidden = true;
+  dom.callTimer.textContent = '00:00';
+}
+
+function setUnread(count) {
+  unread = count;
+  for (const badge of [dom.chatBadge, dom.tabChatBadge]) {
+    badge.hidden = count <= 0;
+    badge.textContent = count > 9 ? '9+' : String(count);
+  }
+}
+
+/* ── stage states ──────────────────────────────────────── */
+
+session.on('local', (stream) => {
+  localStream = stream;
+  if (stream) {
+    media.setMuted(prefs.muted);
+    media.setCameraOff(prefs.cameraOff);
+  }
+  renderVideos();
 });
 
-window.__laga = { game, sound, input };
-
-/* ------------------------------------------------------------------ screens */
-
-function showScreen(which) {
-  for (const key of ['title', 'pause', 'dead', 'end']) {
-    ui[`screen${key[0].toUpperCase()}${key.slice(1)}`].classList.toggle('is-open', key === which);
+session.on('remote', (stream) => {
+  remoteStream = stream;
+  if (!stream) swapped = false;
+  renderVideos();
+  if (stream) {
+    dom.waiting.hidden = true;
+    dom.actions.hidden = false;
+    dom.peerChip.hidden = false;
+    dom.waiting.hidden = true;
   }
+});
+
+session.on('peer', (peer) => {
+  if (!peer) {
+    dom.peerChip.hidden = true;
+    return;
+  }
+  const country = findCountry(peer.country);
+  dom.peerFlag.textContent = country.flag;
+  const gender = GENDERS.find((g) => g.id === peer.gender);
+  dom.peerName.textContent = gender ? `Främling ${gender.emoji}` : 'Främling';
+  dom.peerChip.hidden = false;
+});
+
+session.on('state', ({ state }) => {
+  switch (state) {
+    case 'requesting':
+      showStage();
+      setWaiting('Slår på kameran…', 'Tillåt kamera och mikrofon om webbläsaren frågar.');
+      dom.actions.hidden = true;
+      dom.tabStart.classList.add('is-busy');
+      break;
+
+    case 'searching':
+      showStage();
+      dom.actions.hidden = true;
+      dom.peerChip.hidden = true;
+      dom.callTimer.hidden = true;
+      clearInterval(callTicker);
+      setWaiting('Söker efter någon att prata med…', 'Du matchas med en slumpmässig främling.');
+      dom.tabStart.classList.add('is-busy');
+      dom.tabStart.setAttribute('aria-label', 'Avsluta sökningen');
+      clearTimeout(searchTimer);
+      dom.copyLink.hidden = true;
+      searchTimer = setTimeout(() => {
+        if (session.state !== 'searching') return;
+        setWaiting(
+          'Ingen annan är online just nu',
+          'Öppna sidan i en andra flik eller skicka länken till en vän – då matchas ni direkt.',
+        );
+        dom.copyLink.hidden = false;
+      }, 12_000);
+      break;
+
+    case 'connecting':
+      showStage();
+      dom.tabStart.classList.add('is-busy');
+      if (!remoteStream) setWaiting('Ansluter…', 'Hittade någon. Ett ögonblick.');
+      break;
+
+    case 'connected':
+      showStage();
+      dom.waiting.hidden = true;
+      dom.actions.hidden = false;
+      dom.peerChip.hidden = false;
+      dom.tabStart.classList.remove('is-busy');
+      dom.tabStart.setAttribute('aria-label', 'Avsluta samtalet');
+      clearTimeout(searchTimer);
+      startTimer();
+      break;
+
+    case 'idle':
+      hideStage();
+      break;
+
+    default:
+      break;
+  }
+});
+
+session.on('error', (err) => showMediaError(err));
+
+session.on('notice', (text) => toast(text, 3200));
+
+session.on('status', (status) => {
+  if (status.state === 'offline') toast('Tappade kontakten med servern.', 4000);
+});
+
+session.on('chat', ({ text, mine }) => {
+  addBubble(text, mine);
+  if (!mine && dom.chatPanel.hidden) setUnread(unread + 1);
+});
+
+/* ── media errors ──────────────────────────────────────── */
+
+function retryStart() {
+  showStage();
+  session.start();
 }
 
-function hideScreens() {
-  for (const key of ['title', 'pause', 'dead', 'end']) {
-    ui[`screen${key[0].toUpperCase()}${key.slice(1)}`].classList.remove('is-open');
-  }
+function showMediaError(err) {
+  const friendly = {
+    title: err?.title || 'Kameran kunde inte startas',
+    message: err?.message || 'Försök igen.',
+    canTest: err?.canTest !== false,
+  };
+  openSheet(friendly.title, (body, close) => {
+    body.append(el('p', { text: friendly.message }));
+    if (friendly.canTest) {
+      body.append(el('p', {
+        class: 'note',
+        text: 'Du kan prova hela videochatten i testläge – då används en animerad bild i stället för kameran.',
+      }));
+    }
+    body.append(el('button', {
+      class: 'btn green block',
+      type: 'button',
+      text: 'Försök igen',
+      onclick: () => {
+        close();
+        retryStart();
+      },
+    }));
+    if (friendly.canTest) {
+      body.append(el('button', {
+        class: 'btn block',
+        style: 'margin-top:8px',
+        type: 'button',
+        text: 'Fortsätt i testläge',
+        onclick: () => {
+          close();
+          media.synthetic();
+          retryStart();
+        },
+      }));
+    }
+    if (inFrame()) {
+      body.append(el('button', {
+        class: 'btn block',
+        style: 'margin-top:8px',
+        type: 'button',
+        text: 'Öppna i en egen flik',
+        onclick: () => window.open(location.href, '_blank', 'noopener'),
+      }));
+    }
+  });
 }
 
-function beginGame(load = false) {
-  hideScreens();
-  sound.ensure();
-  if (load) {
-    const ok = game.loadSave();
-    if (!ok) game.start();
-  } else {
-    game.wipeSave();
-    game.start();
+/* ── starting and stopping ─────────────────────────────── */
+
+function startCall() {
+  if (starting) return;
+  if (session.state !== 'idle') return;
+  if (!prefs.acceptedRules) {
+    openRules({ startAfter: true });
+    return;
   }
-  hudLive = true;
-  ui.hud.classList.add('is-live');
-  lastMaxHp = game.player.maxHp;
-  buildHearts();
-  lastHp = game.player.hp;
+  starting = true;
+  showStage();
+  session.start().finally(() => {
+    starting = false;
+  });
+}
+
+function stopEverything() {
+  session.hangup();
+  hideStage();
+}
+
+dom.tabStart.addEventListener('click', () => {
+  if (session.state === 'idle') startCall();
+  else stopEverything();
+});
+
+dom.cancelSearch.addEventListener('click', () => stopEverything());
+dom.btnHangup.addEventListener('click', () => {
+  session.hangup();
+  hideStage();
+  toast('Samtalet avslutades');
+});
+
+dom.btnSkip.addEventListener('click', () => {
+  if (session.state !== 'connected') return;
+  session.next();
+  toast('Söker nästa person…', 1600);
+});
+
+dom.copyLink.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    toast('Länken är kopierad');
+  } catch {
+    toast(location.href, 6000);
+  }
+});
+
+dom.pipSwap.addEventListener('click', () => {
+  if (!remoteStream) return;
+  swapped = !swapped;
+  renderVideos();
+});
+
+/* ── microphone and camera ─────────────────────────────── */
+
+function paintToggles() {
+  dom.btnMute.setAttribute('aria-pressed', String(media.muted));
+  dom.btnCam.setAttribute('aria-pressed', String(media.cameraOff));
+  dom.pipOff.hidden = !media.cameraOff;
+}
+
+dom.btnMute.addEventListener('click', () => {
+  prefs.muted = media.setMuted(!media.muted);
+  savePrefs(prefs);
+  paintToggles();
+  toast(prefs.muted ? 'Mikrofonen är av' : 'Mikrofonen är på', 1400);
+});
+
+dom.btnCam.addEventListener('click', () => {
+  prefs.cameraOff = media.setCameraOff(!media.cameraOff);
+  savePrefs(prefs);
+  paintToggles();
+  toast(prefs.cameraOff ? 'Kameran är av' : 'Kameran är på', 1400);
+});
+
+dom.enableCam.addEventListener('click', async () => {
+  try {
+    const stream = await media.open({
+      videoDeviceId: prefs.cameraId,
+      audioDeviceId: prefs.micId,
+    });
+    session.emit('local', stream);
+  } catch (err) {
+    showMediaError(err);
+  }
+});
+
+/* ── chat ──────────────────────────────────────────────── */
+
+function addBubble(text, mine) {
+  const empty = dom.chatLog.querySelector('.empty');
+  if (empty) empty.remove();
+  dom.chatLog.append(el('div', { class: `bubble ${mine ? 'me' : 'them'}`, text }));
+  dom.chatLog.scrollTop = dom.chatLog.scrollHeight;
+}
+
+function openChat() {
+  if (session.state !== 'connected') {
+    openSheet('Chatt', (body) => {
+      body.append(el('p', { text: 'Chatten öppnas när du pratar med någon.' }));
+      body.append(el('p', {
+        class: 'note',
+        text: 'Du kan skriva till personen du matchas med, till exempel om ljudet inte fungerar.',
+      }));
+    });
+    return;
+  }
+  dom.chatPanel.hidden = false;
+  setUnread(0);
+  if (!dom.chatLog.children.length) {
+    dom.chatLog.append(el('div', {
+      class: 'empty',
+      text: 'Säg hej! Meddelanden syns bara för dig och personen du pratar med.',
+    }));
+  }
+  dom.chatInput.focus();
+}
+
+dom.btnChat.addEventListener('click', openChat);
+dom.closeChat.addEventListener('click', () => {
+  dom.chatPanel.hidden = true;
+});
+
+dom.chatForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const text = dom.chatInput.value;
+  if (!text.trim()) return;
+  if (session.sendChat(text)) dom.chatInput.value = '';
+  dom.chatInput.focus();
+});
+
+dom.btnReport.addEventListener('click', () => {
+  const reasons = [
+    'Olämpligt innehåll',
+    'Nakenhet eller sexuellt innehåll',
+    'Hot eller trakasserier',
+    'Spam eller reklam',
+    'Personen ser ut att vara minderårig',
+  ];
+  openSheet('Rapportera personen', (body, close) => {
+    body.append(el('p', { text: 'Vad var det som hände? Rapporten avslutar samtalet direkt.' }));
+    const list = el('div', { class: 'opt-list' });
+    for (const reason of reasons) {
+      list.append(el('button', {
+        class: 'opt',
+        type: 'button',
+        onclick: () => {
+          close();
+          toast('Tack. Personen är rapporterad och samtalet avslutades.', 3600);
+          session.next();
+        },
+      }, el('span', { class: 'em', text: '🚩' }), el('span', { text: reason })));
+    }
+    body.append(list);
+    body.append(el('button', {
+      class: 'btn block',
+      type: 'button',
+      text: 'Avbryt',
+      onclick: close,
+    }));
+  });
+});
+
+/* ── sheets ────────────────────────────────────────────── */
+
+function optRow(emoji, label, checked, onPick) {
+  return el('button', {
+    class: 'opt',
+    type: 'button',
+    role: 'radio',
+    'aria-checked': String(checked),
+    onclick: onPick,
+  },
+  el('span', { class: 'em', text: emoji }),
+  el('span', { text: label }),
+  el('span', { class: 'tick', text: '✓' }));
+}
+
+function openGender() {
+  openSheet('Jag är', (body, close) => {
+    body.append(el('h3', { text: 'Jag är' }));
+    const own = el('div', { class: 'opt-list', role: 'radiogroup', 'aria-label': 'Jag är' });
+    for (const gender of GENDERS) {
+      own.append(optRow(gender.emoji, gender.name, prefs.gender === gender.id, () => {
+        prefs.gender = gender.id;
+        savePrefs(prefs);
+        renderPrefs();
+        session.updatePrefs();
+        close();
+      }));
+    }
+    body.append(own);
+
+    body.append(el('h3', { text: 'Visa mig' }));
+    const want = el('div', { class: 'opt-list', role: 'radiogroup', 'aria-label': 'Visa mig' });
+    for (const option of WANTS) {
+      want.append(optRow(option.emoji, option.name, prefs.want === option.id, () => {
+        prefs.want = option.id;
+        savePrefs(prefs);
+        session.updatePrefs();
+        close();
+      }));
+    }
+    body.append(want);
+    body.append(el('p', {
+      class: 'note',
+      text: 'Vi använder bara valet för att matcha dig. Det sparas i din webbläsare.',
+    }));
+  });
+}
+
+function openCountry() {
+  openSheet('Land', (body, close) => {
+    body.append(el('p', { text: 'Välj vilket land du helst vill prata med.' }));
+    const grid = el('div', { class: 'country-grid' });
+    for (const country of COUNTRIES) {
+      grid.append(el('button', {
+        class: 'opt',
+        type: 'button',
+        role: 'radio',
+        'aria-checked': String(prefs.country === country.code),
+        onclick: () => {
+          prefs.country = country.code;
+          savePrefs(prefs);
+          renderPrefs();
+          session.updatePrefs();
+          close();
+          toast(`Land: ${country.name}`, 1600);
+        },
+      },
+      el('span', { class: 'em', text: country.flag }),
+      el('span', { text: country.name })));
+    }
+    body.append(grid);
+    body.append(el('p', {
+      class: 'note',
+      text: 'Hittar vi ingen i landet du valt letar vi i hela världen efter en stund.',
+    }));
+  });
+}
+
+function openRules({ startAfter = false } = {}) {
+  const rules = [
+    'Nakenhet och sexuellt innehåll',
+    'Hat, hot och trakasserier',
+    'Reklam, spam och bedrägerier',
+    'Att visa minderåriga i olämpliga sammanhang',
+  ];
+  openSheet('Regler', (body, close) => {
+    body.append(el('p', { text: 'NäraTV är för alla. Vi har nolltolerans mot:' }));
+    body.append(el('ul', {}, rules.map((rule) => el('li', { text: rule }))));
+    body.append(el('p', {
+      text: 'Bryter du mot reglerna kan du bli blockerad. Rapportera alltid om något känns fel – rapporten avslutar samtalet direkt.',
+    }));
+    body.append(el('p', {
+      class: 'note',
+      text: 'Du pratar alltid med en främling. Dela aldrig personuppgifter, betalningsuppgifter eller länkar.',
+    }));
+    body.append(el('button', {
+      class: 'btn green block',
+      type: 'button',
+      text: prefs.acceptedRules ? 'Stäng' : 'Jag godkänner reglerna',
+      onclick: () => {
+        prefs.acceptedRules = true;
+        savePrefs(prefs);
+        close();
+        if (startAfter) startCall();
+      },
+    }));
+  });
+}
+
+function openProfile() {
+  openSheet('Din profil', (body, close) => {
+    const nameField = el('div', { class: 'field' },
+      el('label', { text: 'Namn (valfritt)' }),
+      el('input', { id: 'profileName', type: 'text', maxlength: '24', value: prefs.name, placeholder: 'Vad ska vi kalla dig?' }));
+    body.append(nameField);
+    body.append(el('p', {
+      class: 'note',
+      text: 'Namnet lämnar aldrig din webbläsare – andra ser dig som en främling.',
+    }));
+
+    body.append(el('h3', { text: 'Jag är' }));
+    body.append(el('p', { text: `${findGender(prefs.gender).name} ${findGender(prefs.gender).emoji} · ${findCountry(prefs.country).flag} ${findCountry(prefs.country).name}` }));
+
+    body.append(el('button', {
+      class: 'btn green block',
+      type: 'button',
+      text: 'Spara',
+      onclick: () => {
+        prefs.name = body.querySelector('#profileName').value.trim().slice(0, 24);
+        savePrefs(prefs);
+        close();
+        toast('Sparat');
+      },
+    }));
+    body.append(el('button', {
+      class: 'btn block',
+      style: 'margin-top:8px;background:#eceef1;color:#17181a',
+      type: 'button',
+      text: 'Ändra jag är / visa mig',
+      onclick: () => {
+        close();
+        setTimeout(openGender, 120);
+      },
+    }));
+  });
+}
+
+async function openSettings() {
+  const devices = await media.devices();
+  openSheet('Inställningar', (body, close) => {
+    body.append(el('h3', { text: 'Ljud och bild' }));
+    const toggles = el('div', { class: 'opt-list' });
+    toggles.append(el('button', {
+      class: 'opt',
+      type: 'button',
+      'aria-checked': String(prefs.muted),
+      onclick: (event) => {
+        prefs.muted = media.setMuted(!media.muted);
+        savePrefs(prefs);
+        paintToggles();
+        event.currentTarget.setAttribute('aria-checked', String(prefs.muted));
+      },
+    },
+    el('span', { class: 'em', text: '🎙️' }),
+    el('span', { text: 'Mikrofon av' }),
+    el('span', { class: 'tick', text: '✓' })));
+
+    toggles.append(el('button', {
+      class: 'opt',
+      type: 'button',
+      'aria-checked': String(prefs.cameraOff),
+      onclick: (event) => {
+        prefs.cameraOff = media.setCameraOff(!media.cameraOff);
+        savePrefs(prefs);
+        paintToggles();
+        event.currentTarget.setAttribute('aria-checked', String(prefs.cameraOff));
+      },
+    },
+    el('span', { class: 'em', text: '📷' }),
+    el('span', { text: 'Kamera av' }),
+    el('span', { class: 'tick', text: '✓' })));
+    body.append(toggles);
+
+    if (devices.cameras.length > 1 || devices.microphones.length > 1) {
+      body.append(el('h3', { text: 'Enheter' }));
+      const cameraSelect = el('div', { class: 'field' },
+        el('label', { text: 'Kamera' }),
+        el('select', { id: 'pickCamera' },
+          devices.cameras.map((device, index) =>
+            el('option', { value: device.deviceId, selected: prefs.cameraId === device.deviceId },
+              device.label || `Kamera ${index + 1}`))));
+      const micSelect = el('div', { class: 'field' },
+        el('label', { text: 'Mikrofon' }),
+        el('select', { id: 'pickMic' },
+          devices.microphones.map((device, index) =>
+            el('option', { value: device.deviceId, selected: prefs.micId === device.deviceId },
+              device.label || `Mikrofon ${index + 1}`))));
+      body.append(cameraSelect, micSelect);
+      body.append(el('button', {
+        class: 'btn green block',
+        type: 'button',
+        text: 'Byt enhet',
+        onclick: async () => {
+          prefs.cameraId = body.querySelector('#pickCamera').value;
+          prefs.micId = body.querySelector('#pickMic').value;
+          savePrefs(prefs);
+          close();
+          try {
+            const stream = await media.open({ videoDeviceId: prefs.cameraId, audioDeviceId: prefs.micId });
+            await session.rtc?.replaceTracks?.(stream);
+            session.emit('local', stream);
+            toast('Enheterna är bytta');
+          } catch (err) {
+            showMediaError(err);
+          }
+        },
+      }));
+    }
+
+    body.append(el('h3', { text: 'Testa' }));
+    body.append(el('p', {
+      class: 'note',
+      text: 'Kameran kan vara blockerad i en inbäddad förhandsvisning. Öppna sidan i en egen flik om du inte får någon bild.',
+    }));
+    body.append(el('button', {
+      class: 'btn block',
+      style: 'margin-top:6px',
+      type: 'button',
+      text: 'Visa testbild i stället för kamera',
+      onclick: () => {
+        media.synthetic();
+        session.emit('local', media.stream);
+        close();
+        toast('Testläge: animerad bild i stället för kamera', 2600);
+      },
+    }));
+    body.append(el('button', {
+      class: 'btn block',
+      style: 'margin-top:8px;background:#eceef1;color:#17181a',
+      type: 'button',
+      text: 'Rensa sparade val',
+      onclick: () => {
+        clearPrefs();
+        media.release();
+        session.emit('local', null);
+        close();
+        toast('Sparade val är rensade');
+      },
+    }));
+  });
+}
+
+function openMail() {
+  openChat();
+}
+
+function openFavorites() {
+  openSheet('Favoriter', (body) => {
+    body.append(el('p', { text: 'Här hamnar personer du vill hitta tillbaka till.' }));
+    body.append(el('p', {
+      class: 'note',
+      text: 'Vi sparar inga identiteter mellan samtalen – när du trycker på "Nästa" är nästa person en helt ny främling.',
+    }));
+  });
+}
+
+const sheetOpeners = {
+  profile: openProfile,
+  country: openCountry,
+  rules: openRules,
+  settings: openSettings,
+  chat: openMail,
+  favorites: openFavorites,
+};
+
+document.addEventListener('click', (event) => {
+  const trigger = event.target.closest('[data-sheet]');
+  if (!trigger) return;
+  const opener = sheetOpeners[trigger.dataset.sheet];
+  if (opener) {
+    event.preventDefault();
+    opener();
+  }
+});
+
+dom.pickGender.addEventListener('click', openGender);
+dom.pickCountry.addEventListener('click', openCountry);
+
+/* ── keyboard ──────────────────────────────────────────── */
+
+document.addEventListener('keydown', (event) => {
+  if (event.target instanceof HTMLInputElement) return;
+  if (event.key === 'Escape') {
+    if (!$('#sheet').hidden) return;
+    if (!dom.chatPanel.hidden) {
+      dom.chatPanel.hidden = true;
+      return;
+    }
+    if (session.state !== 'idle') {
+      session.hangup();
+      hideStage();
+    }
+    return;
+  }
+  if (event.key.toLowerCase() === 'n' && session.state === 'connected') {
+    session.next();
+  }
+  if (event.key.toLowerCase() === 'm' && session.state !== 'idle') {
+    prefs.muted = media.setMuted(!media.muted);
+    savePrefs(prefs);
+    paintToggles();
+  }
+});
+
+/* ── boot ──────────────────────────────────────────────── */
+
+async function boot() {
   window.__booted = true;
-}
+  renderPrefs();
+  paintToggles();
+  bindSheetDismiss();
+  renderVideos();
 
-function showEnd() {
-  const g = game;
-  const lit = g.litCount();
-  ui.endTitle.textContent = g.flags.fireLit ? 'Lågan brinner' : 'Förbannelsen är bruten';
-  ui.endText.textContent = g.flags.fireLit
-    ? 'Förbannelsen fick tillbaka sitt löfte, och byn fick sin eld. Du står kvar i ljuset — en främling som blev den som bar det vidare.'
-    : 'Det som höll lågan fången är borta. Bär den tillbaka till Vedstorp och tänd den stora elden.';
-  ui.endStats.innerHTML = `
-    <div><strong>${lit}</strong><span>eldar tända</span></div>
-    <div><strong>${g.player.sword}</strong><span>svärdsgrad</span></div>
-    <div><strong>${g.player.maxHp}</strong><span>hjärtan</span></div>
-    <div><strong>${Math.round(g.time / 60)}</strong><span>minuter</span></div>`;
-  showScreen('end');
-}
+  fetch('/api/stats')
+    .then((res) => res.json())
+    .then((data) => updateOnline(data.online ?? 0))
+    .catch(() => {});
 
-/* ---------------------------------------------------------------------- HUD */
+  signal.on('online', (msg) => updateOnline(msg.count ?? 0));
+  signal.on('welcome', (msg) => updateOnline(msg.online ?? 0));
 
-function buildHearts() {
-  const p = game.player;
-  ui.hearts.innerHTML = '';
-  for (let i = 0; i < p.maxHp; i++) {
-    const d = document.createElement('div');
-    d.className = 'heart' + (i < p.hp ? '' : ' empty');
-    ui.hearts.appendChild(d);
-  }
-}
-
-function pulseHearts() {
-  for (const h of ui.hearts.children) {
-    h.classList.remove('pulse');
-    void h.offsetWidth;
-    h.classList.add('pulse');
-  }
-}
-
-function renderHearts() {
-  const p = game.player;
-  if (ui.hearts.children.length !== p.maxHp) buildHearts();
-  [...ui.hearts.children].forEach((el, i) => {
-    el.classList.toggle('empty', i >= p.hp);
+  signal.connect().catch(() => {
+    toast('Ingen kontakt med servern – försök igen om en stund.', 4000);
   });
-  if (p.hp < lastHp) pulseHearts();
-  lastHp = p.hp;
-}
 
-function renderOil() {
-  const p = game.player;
-  if (ui.oilPips.children.length !== p.maxOil) {
-    ui.oilPips.innerHTML = '';
-    for (let i = 0; i < p.maxOil; i++) {
-      const d = document.createElement('div');
-      d.className = 'oil-pip';
-      ui.oilPips.appendChild(d);
+  window.addEventListener('beforeunload', () => {
+    media.release();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && session.state !== 'idle' && !signal.ready) {
+      signal.connect().catch(() => {});
     }
-  }
-  [...ui.oilPips.children].forEach((el, i) => el.classList.toggle('on', i < p.oil));
-}
-
-function renderItems() {
-  const p = game.player;
-  [...ui.items.querySelectorAll('.item')].forEach((el) => {
-    const id = el.dataset.item;
-    el.classList.toggle('active', p.item === id);
-    el.classList.toggle('locked', !p.owned[id]);
-  });
-  ui.nArrows.textContent = p.owned.bow ? p.arrows : '–';
-  ui.nBombs.textContent = p.bombs;
-  ui.glodNum.textContent = p.glod;
-}
-
-function renderHud() {
-  if (!hudLive) return;
-  renderHearts();
-  renderOil();
-  renderItems();
-  const obj = game.objective();
-  ui.objText.textContent = obj ? obj.text : '';
-  ui.objText.style.opacity = obj ? '1' : '0';
-
-  const prompt = contextPrompt();
-  ui.prompt.innerHTML = prompt || '';
-  ui.prompt.classList.toggle('is-on', !!prompt);
-}
-
-function contextPrompt() {
-  const g = game;
-  if (g.mode !== 'play') return '';
-  const p = g.player;
-  const near = (x, y, r) => Math.hypot(p.x - x, p.y - y) < r;
-
-  const npc = g.npcsNear?.();
-  if (npc) return `<kbd>E</kbd> prata med ${npc.name}`;
-  if (g.braziersHere().some((b) => !g.flags.braziers[b.id] && near(b.x, b.y, 95))) {
-    return `<kbd>E</kbd> tänd med facklan`;
-  }
-  if (g.scene === 'overworld' && g.nearDungeonEntrance()) {
-    return g.ringLit() ? '<kbd>E</kbd> gå ner' : 'Tre eldar i ringen måste brinna';
-  }
-  if (g.scene === 'overworld' && near(1600, 2000, 110)) {
-    return g.flags.bossDead ? '<kbd>E</kbd> tänd den stora elden' : '<kbd>E</kbd> lyssna';
-  }
-  if (g.scene === 'dungeon') {
-    const f = g.sceneDef;
-    if (f.stairs && near(f.stairs.x + f.stairs.w / 2, f.stairs.y + 30, 75)) return '<kbd>E</kbd> gå ned';
-    if (g.floor > 0 && near(650, 780, 75)) return '<kbd>E</kbd> gå upp';
-    if (g.floor === 0 && near(650, 770, 85)) return '<kbd>E</kbd> ut i Stenringen';
-  }
-  return '';
-}
-
-function renderShop(shop) {
-  if (!shop) return;
-  const sig = `${shop.index}-${game.player.glod}-${game.player.bombs}-${game.player.arrows}-${game.player.oil}-${game.player.hp}`;
-  if (sig === lastShopSig) return;
-  lastShopSig = sig;
-  ui.shopGlod.textContent = game.player.glod;
-  ui.shopList.innerHTML = shop.options
-    .map(
-      (o, i) =>
-        `<li class="${i === shop.index ? 'sel' : ''} ${game.player.glod < o.cost ? 'poor' : ''}">
-           <span>${o.name}</span><span class="cost">${o.cost} glöd</span>
-         </li>`,
-    )
-    .join('');
-}
-
-/* ----------------------------------------------------------------- keyboard */
-
-function handleGlobalKeys(e) {
-  if (e.code === 'Escape') {
-    if (game.mode === 'title' || !hudLive) return;
-    if (game.mode === 'shop') {
-      game.shop = null;
-      game.mode = 'play';
-      ui.shop.classList.remove('is-on');
-    }
-  }
-  if (e.code === 'Enter') {
-    if (ui.screenTitle.classList.contains('is-open')) beginGame(false);
-  }
-}
-
-window.addEventListener('keydown', handleGlobalKeys);
-
-/* -------------------------------------------------------------------- touch */
-
-const touch = $('touch');
-const isTouch = matchMedia('(pointer: coarse)').matches;
-if (isTouch) touch.classList.add('on');
-
-const stick = $('stick');
-const knob = $('stickKnob');
-let stickId = null;
-
-function setStick(dx, dy) {
-  const mag = Math.hypot(dx, dy);
-  const max = 44;
-  const k = mag > max ? max / mag : 1;
-  const x = dx * k;
-  const y = dy * k;
-  knob.style.transform = `translate(${x}px, ${y}px)`;
-  const dead = 10;
-  input.held.delete('left');
-  input.held.delete('right');
-  input.held.delete('up');
-  input.held.delete('down');
-  if (x < -dead) input.held.add('left');
-  if (x > dead) input.held.add('right');
-  if (y < -dead) input.held.add('up');
-  if (y > dead) input.held.add('down');
-}
-
-function stickFromEvent(e) {
-  const r = stick.getBoundingClientRect();
-  setStick(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
-}
-
-stick.addEventListener('pointerdown', (e) => {
-  stickId = e.pointerId;
-  stick.setPointerCapture(e.pointerId);
-  stickFromEvent(e);
-});
-stick.addEventListener('pointermove', (e) => {
-  if (e.pointerId === stickId) stickFromEvent(e);
-});
-const endStick = (e) => {
-  if (e.pointerId !== stickId) return;
-  stickId = null;
-  knob.style.transform = 'translate(0px, 0px)';
-  input.held.delete('left');
-  input.held.delete('right');
-  input.held.delete('up');
-  input.held.delete('down');
-};
-stick.addEventListener('pointerup', endStick);
-stick.addEventListener('pointercancel', endStick);
-
-for (const btn of document.querySelectorAll('[data-touch]')) {
-  btn.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    const action = btn.dataset.touch;
-    input.edges.add(action);
-    input.held.add(action);
-    sound.ensure();
-  });
-  btn.addEventListener('pointerup', () => input.held.delete(btn.dataset.touch));
-  btn.addEventListener('pointerleave', () => input.held.delete(btn.dataset.touch));
-}
-
-/* ------------------------------------------------------------------ buttons */
-
-$('startBtn').addEventListener('click', () => beginGame(false));
-ui.continueBtn.addEventListener('click', () => beginGame(true));
-$('resumeBtn').addEventListener('click', () => {
-  game.mode = 'play';
-  hideScreens();
-});
-ui.muteBtn.addEventListener('click', () => {
-  const muted = sound.toggle();
-  ui.muteBtn.textContent = muted ? 'Ljud: av' : 'Ljud: på';
-});
-$('restartBtn').addEventListener('click', () => {
-  game.wipeSave();
-  hideScreens();
-  game.start();
-  buildHearts();
-  hudLive = true;
-  ui.hud.classList.add('is-live');
-  sound.click();
-});
-$('reviveBtn').addEventListener('click', () => {
-  hideScreens();
-  game.revive();
-  buildHearts();
-});
-$('keepBtn').addEventListener('click', () => {
-  hideScreens();
-  game.toVillageAfterWin();
-});
-$('bootReload').addEventListener('click', () => location.reload());
-
-for (const el of ui.items.querySelectorAll('.item')) {
-  el.addEventListener('click', () => {
-    game.selectItem(el.dataset.item);
-    sound.click();
   });
 }
 
-/* --------------------------------------------------------------------- loop */
-
-let last = performance.now();
-
-function frame(now) {
-  const raw = Math.min(0.05, Math.max(0, (now - last) / 1000));
-  last = now;
-
-  game.update(raw);
-
-  // Overlays that the engine drives.
-  if (hudLive) {
-    const pauseOpen = game.mode === 'pause';
-    if (pauseOpen !== ui.screenPause.classList.contains('is-open')) {
-      ui.screenPause.classList.toggle('is-open', pauseOpen);
-    }
-    if (game.mode === 'dead' && !ui.screenDead.classList.contains('is-open')) showScreen('dead');
-    if (game.mode !== 'dead' && ui.screenDead.classList.contains('is-open') && !game.player.dead) {
-      ui.screenDead.classList.remove('is-open');
-    }
-    if (game.mode === 'end' && !ui.screenEnd.classList.contains('is-open')) showEnd();
-    if (game.mode !== 'end' && ui.screenEnd.classList.contains('is-open')) {
-      // the "stay in Vedstorp" button drives this transition
-    }
-  }
-
-  // Dialogue typing.
-  if (game.dialogue) {
-    const d = game.dialogue;
-    const line = d.lines[d.index].slice(0, Math.floor(d.char));
-    ui.dialogueText.textContent = line;
-    if (!wasDialogue) {
-      ui.dialogue.classList.add('is-on');
-      ui.dialogueName.textContent = d.name;
-      wasDialogue = true;
-    }
-  } else if (wasDialogue) {
-    ui.dialogue.classList.remove('is-on');
-    wasDialogue = false;
-  }
-
-  if (game.mode === 'shop') {
-    ui.shop.classList.add('is-on');
-    renderShop(game.shop);
-  } else if (ui.shop.classList.contains('is-on') && game.mode !== 'shop') {
-    ui.shop.classList.remove('is-on');
-  }
-
-  if (toastTimer > 0) {
-    toastTimer -= raw;
-    if (toastTimer <= 0) ui.toast.classList.remove('is-on');
-  }
-  if (zoneTimer > 0) {
-    zoneTimer -= raw;
-    if (zoneTimer <= 0) ui.zone.classList.remove('show');
-  }
-  if (saveFlash > 0) {
-    saveFlash -= raw;
-    ui.hud.dataset.saved = saveFlash > 0 ? '1' : '0';
-  }
-
-  renderHud();
-  draw(game);
-  requestAnimationFrame(frame);
-}
-
-// Keep the canvas sharp when the window changes.
-window.addEventListener('resize', () => game.resize());
-
-// Title state: show continue only when there is something to continue.
-ui.continueBtn.disabled = !game.hasSave();
-window.__booted = true;
-requestAnimationFrame((t) => {
-  last = t;
-  frame(t);
-});
+boot();

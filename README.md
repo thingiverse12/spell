@@ -1,130 +1,85 @@
-# Den sista lågan
+# NäraTV
 
-Ett top-down äventyr i en värld som håller på att slockna. Du är främlingen som
-kommer till byn Vedstorp i den långa natten. Byn lovade elden att bära den
-vidare — och glömde. Nu tar förbannelsen tillbaka sitt.
+Slumpmässig videochatt i webbläsaren. Du trycker på TV-ikonen, ger kameran
+åtkomst och matchas med en främling. Inget konto, inget att installera.
 
-Spelbart direkt i webbläsaren. Vanilla JS, canvas 2D, inga beroenden, inget
-byggsteg.
+Designen följer mobilskissen: brusig mörk bakgrund, TV-logotyp, grön
+räknare med antal personer online, två filter (`JAG ÄR`, `LAND`),
+kameraförhandsvisning med regler-texten och en vit flikrad längst ner.
 
-## Starta
-
-```bash
-npm start          # http://0.0.0.0:4173
+```
+npm start     # http://localhost:4173 – inga beroenden behövs
+npm install   # bara för testerna (jsdom)
+npm test      # matchning, websocket, samtalsflöde och boot i jsdom
 ```
 
-Eller öppna `index.html` via valfri statisk server. Inget installeras.
+## Testa själv
 
-## Spela
+1. Öppna sidan.
+2. Godkänn reglerna och tryck på TV-ikonen i mitten av flikraden.
+3. Öppna samma adress i **en flik till** (eller på mobilen i samma nätverk)
+   och gör likadant – de två flikarna matchas med varandra.
 
-| Tangent | Gör |
+Är kameran blockerad (till exempel i en inbäddad förhandsvisning) erbjuder
+felrutan **testläge**: en animerad bild skickas i stället för kamera, så att
+hela flödet går att prova ändå. Det finns också en knapp för att öppna sidan i
+en egen flik.
+
+## Så funkar det
+
+| Del | Vad den gör |
 | --- | --- |
-| `W A S D` / piltangenter | gå |
-| `J` | hugg med svärdet |
-| `K` | **parera** (timing) eller håll för sköld |
-| `L` | använd valt föremål |
-| `1` `2` `3` | fackla · båge · bomber |
-| `Tab` | byt föremål |
-| `Q` | sätt en lykta på marken |
-| `E` / `Enter` | prata, tänd, öppna, gå ned |
-| `M` | karta |
-| `Esc` | paus |
+| `JAG ÄR` | Kön och vem du vill träffa. Används bara för matchning, sparas lokalt. |
+| `LAND` | Land du helst vill prata med. Hittar vi ingen där letar vi i hela världen efter 4 sekunder. |
+| TV-ikonen | Startar sökningen. Ett tryck till avslutar. |
+| `Nästa` | Hoppar vidare till en ny person direkt. |
+| Chatt | Textmeddelanden till personen du pratar med (max 300 tecken). |
+| Rapportera | Avslutar samtalet direkt och visar en bekräftelse. |
+| Mikrofon / kamera | Stänger av spår utan att avbryta samtalet. |
 
-### Pareringen
+Video och ljud går **direkt mellan de två webbläsarna** (WebRTC). Servern
+skickar bara själva handskakningen och håller reda på kön – den ser aldrig
+bild eller ljud.
 
-Det viktigaste knepet i spelet. Fienden **lyser upp och drar fram en kil** innan
-den slår — tryck `K` i det ögonblicket. En perfekt parering:
+## Matchningen
 
-- avbryter attacken och kastar fienden baklänges (stagger),
-- ger dig ett fönster där varje hugg gör dubbel skada,
-- saktar ner tiden en kort stund.
+`server/hall.mjs` är ren logik och testas separat:
 
-Håller du `K` i stället blir det en sköld: den stoppar slag framifrån men ger
-ingen fördel. Bakifrån träffar allt.
+* två personer som söker samtidigt paras ihop, en blir `caller` och en `callee`
+* samma land först, hela världen efter 4 sekunder
+* kön/filter respekteras åt båda håll
+* den du just hoppade över paras inte ihop med dig igen på 8 sekunder
+* hoppar du får den andra veta det och hamnar i kön igen
+* stänger du fliken får partnern `peer-left` och räknaren uppdateras
 
-### Eld är både vapen och verktyg
-
-- **Facklan** tänder eldar (stora ljuskällor) och skrämmer bort skuggor.
-- **Lykta (`Q`)** lämnar ett ljus där du står. Skuggor kan inte gå in i ljuset,
-  och de som redan står i det brinner upp. Lyktorna kostar olja, och olja fyller
-  du vid brunnen i byn.
-- **Bågen** öppnar saker på håll (det finns ögon i väggarna i kryptan).
-- **Bomberna** spränger sprickor i sten.
-
-I mörka zoner tar kylan dig långsamt om du står utanför ljuset. Ljuset är inte
-bara taktik — det är överlevnad.
-
-## Världen
-
-En sammanhängande karta i fem zoner, plus en kyrka under jorden:
+## Filer
 
 ```
-                    Vindberget
-                         │
-   Vedskogen ── Stenringen ── Kärret
-        │            │
-        └── Vedstorp ┘
+index.html            markup för alla vyer
+css/style.css         hela designen (mobil först, 560 px kolumn på dator)
+src/main.js           all UI-logik: knappar, sheets, chatt, tangentbord
+src/session.js        samtalsläget: idle → requesting → searching → connected
+src/peer.js           RTCPeerConnection-wrapper med ICE-buffert
+src/signaling.js      WebSocket-klient med återuppkoppling
+src/media.js          kamera/mikrofon, svenska felmeddelanden, testläge
+src/countries.js      länder, kön och filter
+src/store.js          sparade val i localStorage
+src/ui.js             DOM-hjälpare, bottenark, toast
+server.mjs            statisk server + /ws
+server/ws.mjs         WebSocket-protokollet för hand (inga beroenden)
+server/hall.mjs       matchning
+tests/                hall, ws (riktig server), session, boot (jsdom)
 ```
 
-| Zon | Vad som händer |
-| --- | --- |
-| **Vedstorp** | Byn. Smed, värdshus, handlare, präst, jägare, barn. Den stora slocknade elden. |
-| **Vedskogen** | Mörk skog, skuggor, bågen i en kista. |
-| **Stenringen** | Ruinerna där löftet gavs. Tre eldar öppnar vägen ned. |
-| **Kärret** | Vatten, bågskyttar, dimma. |
-| **Vindberget** | Högt uppe, kallt, utsikt över allt. |
-| **Under Stenringen** | Tre våningar: Förgården, Kryptan, Hjärtat. |
+## Bra att veta
 
-### Byn
-
-- **Halvor (smed)** härdar svärdet för glöd. Tre nivåer.
-- **Inga (värdshus)** helar dig och fyller oljan.
-- **Bote (handlare)** säljer bomber, pilar och olja för glöd.
-- **Vidar (präst)** berättar vad som faktiskt hände.
-- **Ylva (barn)** vet mer än de vuxna tror.
-- **Rurik (jägare)** ger dig ett extra hjärta om du tänder fyra eldar ute i världen.
-
-Glöd får du av skuggor, krukor och kistor. Allt sparas automatiskt — stänger du
-fliken fortsätter du där du var, eller vid elden om du dog.
-
-## Dungeon
-
-Tre våningar, tre pusseltyper som var för sig lär dig en mekanik:
-
-1. **Förgården** — tänd två eldar, grinden öppnar sig.
-2. **Kryptan** — en vägg delar rummet. Skjut ögat i väggen för att öppna övre
-   grinden, eller spräng den spruckna nedre halvan med en bomb.
-3. **Hjärtat** — **Förbannelsen**. Den slår, skickar chockvågor och reser
-   skuggor ur golvet i sin andra fas. Parera den, och den vacklar.
-
-Efter bossen bär du tillbaka lågan och tänder den stora elden i Vedstorp.
-
-## Svårighet
-
-Ingen meny. Mörkret är hårdare ju djupare du går, fienden slår hårdare i mörker,
-men du blir också starkare: fler hjärtan, bättre svärd, fler lyktor. Kylan gör
-aldrig slut på dig — den tar ett hjärta i taget och ger dig tid att hitta ljus.
-
-## Struktur
-
-```
-index.html          markup för HUD, dialog, butik, skärmar
-css/style.css       all UI-stil (mörk, varm lampa mot kall natt)
-src/main.js         start, DOM-koppling, spelloop, touch
-src/game.js         motor: rörelse, strid, parering, eld, mörker, quests, boss, spara
-src/render.js       målaren: värld, sprites, ljus, dimma, karta
-src/world.js        all data: zoner, byn, NPC, eldar, kistor, dungeon, fiender
-src/physics.js      top-down kollision, bågar, vinklar
-src/input.js        tangentbord + touch
-src/audio.js        WebAudio-syntes (inget ljudmaterial)
-tests/smoke.mjs     huvudlös spelmekanik: gå, slåss, parera, eld, dungeon, boss
-tests/boot.mjs      laddar riktiga main.js mot stub-DOM och klickar igång spelet
-tests/render.mjs    renderar 10 PNG till ./shots för visuell granskning
-```
-
-## Testa
-
-```bash
-npm test                  # smoke + boot
-npm run shots             # kräver: npm i --no-save @napi-rs/canvas
-```
+* Kameran kräver **https** (eller localhost). Förhandsvisningen i Arena kör
+  över https, så det fungerar där.
+* Matchningen är ärlig: räknaren visar hur många som faktiskt är inne just nu.
+  Är ni två som testar står det 2.
+* Servern har ingen TURN-relä. Inom samma nätverk och i de flesta hemnät
+  räcker STUN, men bakom strikta företagsbrandväggar kan samtalet inte kopplas
+  upp. Vill du kunna nå alla behöver du lägga till en TURN-server i
+  `DEFAULT_ICE` i `src/peer.js`.
+* Ingen databas och inga konton: inget sparas på servern, chatten finns bara
+  i minnet under samtalet.
